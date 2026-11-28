@@ -4,7 +4,7 @@
 
 **Blocked by:** none (ticket 43, editing inside Cards and columns, then applies to both views if done first; else blocks inside them stay out of reach here too)
 
-**Status:** ready-for-human (built; awaiting the Host trial)
+**Status:** ready-for-human (1b671a3; awaiting the Host trial)
 
 - [x] Reuse, not copy: `src/lib/htmlEdits.ts` and `src/lib/tables.ts` as they are; `src/view/htmlEditing.ts` (`startInlineEdit`, `startSourceEdit`, `editableBlockAt`) used by both views. Only the search for the block under the pointer differs: in the reading view a block is a child of the `article.document` (or of a list item's, quote's… container already handled by `topLevelBlock`'s rules), not of `.ld-lead`/`section.ld-section`; give `topLevelBlock` the container selector (or the root) rather than a second copy. The module's name (`htmlEditing`) may change to fit both (`inlineEditing`)
 - [x] The commit and fallback logic of `HtmlView.svelte` (`edit`, `editCell`, `write`, `commit`) moved where both views use it (a small helper in `src/view/`, or a Svelte action), not duplicated in `View.svelte`
