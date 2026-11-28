@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-human (built; to try in the local Host, then done)
+**Status:** done (124dbe6)
 
 - [x] `src/view/htmlEditing.ts`: the block under the pointer is the child of the lead, of a section, of a `.ld-card-body` or of a `.ld-column`; nested Cards and a layout inside a Card resolve to the innermost one; a table's wrapper still stands for its table
 - [x] The blocks inside a Card's body and a column carry their own `data-src` (check `src/lib/render.ts`, add it where missing)
@@ -14,7 +14,7 @@
 - [x] Rule 8 of `docs/spec/html-generation.md` names the blocks inside Card blocks and column layouts
 - [x] Unit tests (`test/htmlEdits.test.ts` for the writes) and browser tests (`e2e/html-view.test.ts`: a paragraph in a Card edited in place, a list in a column edited as Markdown, a nested Card, the page address unchanged)
 - [x] Typecheck, unit and browser suites green
-- [ ] Tried in the local Host
+- [x] Tried in the local Host
 
 ## Settled
 
