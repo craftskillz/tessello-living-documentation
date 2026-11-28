@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-human (built; to try in the local Host, then done)
+**Status:** done (2fb66d9)
 
 - [x] The wrapper the renderer already puts around every table (`div.overflow-x-auto`) is the one scroller, in every template: the table itself is not made a block scroller (so `overflow: hidden` of `table-rounded` only clips its corners)
 - [x] Article and Interview sheet templates: a table wider than the page scrolls sideways; a narrow table looks as today (full width where the template wants it, same spacing)
@@ -15,7 +15,7 @@
 - [x] Editing a cell (ticket 44) and the whole-table field still work in a scrolled table (a double-click on a cell past the right edge)
 - [x] Browser tests (`e2e/html-view.test.ts`): the User's example below (9 columns, `table-fill: striped`, `table-border: soft-bordered`, `table-rounded`, `table-color: success`) in a narrow page: the wrapper scrolls (`scrollWidth > clientWidth`), the last header cell can be scrolled into view and is not clipped by the table; same without `table-rounded`; a narrow table has no scroll; the page address unchanged
 - [x] Typecheck, unit and browser suites green
-- [ ] Tried in the local Host, on the User's Document
+- [x] Tried in the local Host, on the User's Document
 
 ## Settled
 

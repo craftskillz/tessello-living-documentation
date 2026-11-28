@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-human (built; to try in the local Host, then done)
+**Status:** done (b63bc96)
 
 - [x] `src/view/HtmlView.svelte`: a click on `input[data-table-check]` does what `checkBox()` does in `View.svelte`: the row's `ld-checked` toggled at once, `toggleCheck` (`src/lib/markerWrites.ts`) with its version check; a refused or failed write puts the box and the row back; while one tick is being written the others wait; nothing while the Document is read-only
 - [x] The shared part of the two handlers moved to one place rather than copied (a small helper in `src/view/`)
@@ -14,7 +14,7 @@
 - [x] Rule 11 of `docs/spec/documents-snippets.md` (and rule 8 of `docs/spec/html-generation.md` if it lists what the page lets you change): the HTML view ticks, the downloaded HTML does not
 - [x] Browser tests (`e2e/html-view.test.ts`): a box ticked, the row faded, `[x]` in the file; unticked back to `[ ]`; a refused write puts the box back; the page address unchanged
 - [x] Typecheck, unit and browser suites green
-- [ ] Tried in the local Host
+- [x] Tried in the local Host
 
 ## Settled
 
