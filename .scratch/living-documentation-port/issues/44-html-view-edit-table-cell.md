@@ -33,3 +33,4 @@
 - The `align` attribute of a `:---:` column survives the edit, but the template's CSS shows it left-aligned (computed `text-align: left`) — that was so before this ticket; to raise with the User if it matters.
 - A `\` typed right before a `|` is not doubled (`\|` typed is written `\\|`): edge case left as is.
 
+- 2026-11-28, after the User's first try: a `<br>` (in a cell, or a soft break in a paragraph) showed a blank line while edited, because the renderer's line ending after it counted as a second break under `pre-wrap`. Only the display: what was written stayed right. `startInlineEdit` now drops that line ending from the page when the edit opens (`dropLineEndingsAfterBreaks`), as reading back already did. Applies to paragraphs too.

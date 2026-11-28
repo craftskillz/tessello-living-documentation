@@ -5,6 +5,7 @@
 import type { TextRange } from "../lib/edits.ts";
 
 const ELEMENT_NODE = 1;
+const TEXT_NODE = 3;
 const INLINE_BLOCKS = new Set(["p", "h2", "h3", "h4"]);
 const SOURCE_BLOCKS = new Set(["pre", "ul", "ol", "blockquote", "table"]);
 // Their lines mean something only as written: wrapping would hide their shape.
@@ -159,6 +160,19 @@ function wire(field: HTMLElement, session: Session, handlers: EditHandlers): Abo
   return signal;
 }
 
+/**
+ * The renderer writes a line ending after each `<br>`: read as text it is nothing, but under `pre-wrap` it is a second
+ * line break, a blank line the User never wrote. Reading back already drops it, so the page drops it too.
+ */
+function dropLineEndingsAfterBreaks(block: HTMLElement): void {
+  block.querySelectorAll("br").forEach((br) => {
+    const next = br.nextSibling;
+    if (next?.nodeType !== TEXT_NODE || !/^\r?\n/.test(next.nodeValue ?? "")) return;
+    next.nodeValue = next.nodeValue!.replace(/^\r?\n/, "");
+    if (next.nodeValue === "") next.remove();
+  });
+}
+
 export function startInlineEdit(block: HTMLElement, handlers: InlineHandlers): void {
   const root = block.getRootNode();
   const originalHtml = block.innerHTML;
@@ -204,6 +218,7 @@ export function startInlineEdit(block: HTMLElement, handlers: InlineHandlers): v
   const selection = selectionOf(root);
   const range = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
   block.querySelectorAll(ATOMIC_ELEMENTS).forEach((element) => element.setAttribute("contenteditable", "false"));
+  dropLineEndingsAfterBreaks(block);
   block.style.setProperty("white-space", "pre-wrap");
   block.setAttribute("contenteditable", "plaintext-only");
   block.focus({ preventScroll: true });

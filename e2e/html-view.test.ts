@@ -399,6 +399,18 @@ describe("editing in the HTML view", () => {
     await until(() => host.folders.read(disk, "a.md") === doc(BODY.replace("Omega.", "Omega  \nNext.")), "hard break on disk");
   });
 
+  test("a paragraph over two lines shows them without a blank line between while edited", async () => {
+    const text = doc("## S\n\nFirst line.\nSecond line.\n");
+    for (const files of [{ "a.md": text }, { "a.md": text, ...SOFT_OFF }]) {
+      const { page, host, disk, view } = await openHtml(files);
+      await editAfterFirstWord(page, view.locator("p", { hasText: "First line." }));
+      assert.equal(await view.locator("[contenteditable]").innerText(), "First line.\nSecond line.");
+      await page.keyboard.press("Enter");
+      await until(async () => (await view.locator("[contenteditable]").count()) === 0, "closed");
+      assert.equal(host.folders.read(disk, "a.md"), text);
+    }
+  });
+
   test("Shift+Enter in a paragraph writes a bare line ending when soft breaks are on", async () => {
     const { page, host, disk, view } = await openHtml({ "a.md": doc(BODY) });
     await editAfterFirstWord(page, view.locator("p", { hasText: "Omega." }));
@@ -533,6 +545,18 @@ describe("editing a table cell in the HTML view", () => {
     await page.keyboard.type("more");
     await page.keyboard.press("Enter");
     await until(() => host.folders.read(disk, "a.md") === doc(`## S\n\n${LOOSE.replace("two", "two<br>more")}`), "br on disk");
+  });
+
+  test("a cell with <br> shows one line per break while edited, and an unchanged edit writes nothing", async () => {
+    const text = doc("## S\n\n| A |\n|---|\n| x <br> y <br> z |\n");
+    const { page, host, disk, view } = await openHtml({ "a.md": text });
+    await view.locator("td").dblclick({ position: { x: 4, y: 6 } });
+    const field = view.locator("[contenteditable]");
+    await field.waitFor();
+    assert.equal((await field.innerText()).replace(/ +\n/g, "\n"), "x\ny\nz");
+    await page.keyboard.press("Enter");
+    await until(async () => (await view.locator("[contenteditable]").count()) === 0, "closed");
+    assert.equal(host.folders.read(disk, "a.md"), text);
   });
 
   test("Escape writes nothing", async () => {
