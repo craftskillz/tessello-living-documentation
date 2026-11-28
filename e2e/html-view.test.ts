@@ -610,6 +610,86 @@ describe("editing a table cell in the HTML view", () => {
   });
 });
 
+describe("editing inside Card blocks and column layouts in the HTML view", () => {
+  const CARD = "<!-- card: Title -->\n\nCard text here.\n\n<!-- /card -->\n";
+  const COLUMNS = "<!-- layout-columns -->\n<!-- col -->\nLeft side.\n<!-- col -->\n- a\n- b\n<!-- /layout-columns -->\n";
+  const NESTED = "<!-- card: Outer -->\n\nOuter text.\n\n<!-- card: Inner -->\n\nInner text.\n\n<!-- /card -->\n\n<!-- /card -->\n";
+  const sectionEditor = (page: Opened["page"]) => page.getByRole("dialog", { name: "Edit section" });
+
+  test("a paragraph in a Card block is edited in place", async () => {
+    const text = doc(`## S\n\n${CARD}`);
+    const { page, host, disk, view } = await openHtml({ "a.md": text });
+    await editAfterFirstWord(page, view.locator(".ld-card-body p", { hasText: "Card text here." }));
+    await page.keyboard.type(" Added");
+    await page.getByRole("button", { name: "Change the HTML template" }).focus();
+    await until(() => host.folders.read(disk, "a.md") === text.replace("Card text here.", "Card Added text here."), "only that paragraph on disk");
+  });
+
+  test("a list in a column is edited as Markdown in the field", async () => {
+    const text = doc(`## S\n\n${COLUMNS}`);
+    const { page, host, disk, view } = await openHtml({ "a.md": text });
+    await view.locator(".ld-column ul").dblclick({ position: { x: 20, y: 6 } });
+    const field = view.getByRole("textbox", { name: "Markdown of this block" });
+    assert.equal(await field.inputValue(), "- a\n- b");
+    await field.fill("- a\n- b\n- c");
+    await page.getByRole("button", { name: "Change the HTML template" }).focus();
+    await until(() => host.folders.read(disk, "a.md") === text.replace("- b\n", "- b\n- c\n"), "list on disk");
+  });
+
+  test("a paragraph in a nested Card block is edited in place", async () => {
+    const text = doc(`## S\n\n${NESTED}`);
+    const { page, host, disk, view } = await openHtml({ "a.md": text });
+    await editAfterFirstWord(page, view.locator(".ld-card-body p", { hasText: "Inner text." }));
+    await page.keyboard.type(" Added");
+    await page.getByRole("button", { name: "Change the HTML template" }).focus();
+    await until(() => host.folders.read(disk, "a.md") === text.replace("Inner text.", "Inner Added text."), "only the inner paragraph on disk");
+  });
+
+  test("a paragraph in a column layout inside a Card block is edited in place", async () => {
+    const text = doc(`## S\n\n<!-- card: Outer -->\n\n${COLUMNS}\n<!-- /card -->\n`);
+    const { page, host, disk, view } = await openHtml({ "a.md": text });
+    await editAfterFirstWord(page, view.locator(".ld-column p", { hasText: "Left side." }));
+    await page.keyboard.type(" Added");
+    await page.getByRole("button", { name: "Change the HTML template" }).focus();
+    await until(() => host.folders.read(disk, "a.md") === text.replace("Left side.", "Left Added side."), "only the column paragraph on disk");
+  });
+
+  test("a table cell in a column is edited in place", async () => {
+    const text = doc("## S\n\n<!-- layout-columns -->\n<!-- col -->\n| A   | B   |\n| --- | --- |\n| one | two |\n<!-- col -->\nRight.\n<!-- /layout-columns -->\n");
+    const { page, host, disk, view } = await openHtml({ "a.md": text });
+    await view.locator(".ld-column td", { hasText: "two" }).dblclick();
+    await page.locator("[contenteditable]").waitFor();
+    await page.keyboard.press("End");
+    await page.keyboard.type("s");
+    await page.keyboard.press("Enter");
+    await until(() => host.folders.read(disk, "a.md") === text.replace("| one | two |", "| one | twos |").replace("| A   | B   |\n| --- | --- |", "| A   | B    |\n| --- | ---- |"), "the cell on disk, the table realigned");
+  });
+
+  test("the Card block's title and the frames of the Card block and the column layout are not edited", async () => {
+    const text = doc(`## S\n\n${CARD}\n${COLUMNS}`);
+    const { page, host, disk, view } = await openHtml({ "a.md": text });
+    await view.locator(".ld-card-title").dblclick();
+    await view.locator(".ld-card").dblclick({ position: { x: 1, y: 1 } });
+    await view.locator(".ld-columns").dblclick({ position: { x: 1, y: 1 } });
+    assert.equal(await view.locator("[contenteditable], textarea").count(), 0);
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    assert.equal(host.folders.read(disk, "a.md"), text);
+  });
+
+  test("right-click inside a Card block, on its title, or in a column opens the editor on the section that holds it", async () => {
+    const { page, view } = await openHtml({ "a.md": doc(`## S\n\nBefore.\n\n${CARD}\n${COLUMNS}\n## T\n\nOther.\n`) });
+    const dialog = sectionEditor(page);
+    for (const target of [view.getByText("Card text here."), view.locator(".ld-card-title"), view.getByText("Left side.")]) {
+      await target.click({ button: "right" });
+      await dialog.waitFor();
+      const content = await dialog.getByRole("textbox", { name: "Markdown" }).innerText();
+      assert.ok(content.includes("## S") && content.includes("Card text here.") && !content.includes("Other."));
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+    }
+  });
+});
+
 describe("right-click in the HTML view", () => {
   const BODY = "Lead one.\n\n## First\n\nAlpha.\n\n### Sub\n\nIn sub.\n\n## Second\n\nTail.\n";
   const sectionEditor = (page: Opened["page"]) => page.getByRole("dialog", { name: "Edit section" });

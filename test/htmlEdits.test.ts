@@ -353,3 +353,104 @@ describe("cellEdit", () => {
     );
   });
 });
+
+describe("blocks inside a Card block or a column layout", () => {
+  const find = (node: Hast, match: (node: Hast) => boolean): Hast | undefined => {
+    if (match(node)) return node;
+    for (const child of node.children ?? []) {
+      const found = find(child, match);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  const textOf = (node: Hast): string => (node.type === "text" ? (node.value ?? "") : (node.children ?? []).map(textOf).join(""));
+  const hasClass = (node: Hast, name: string) => ((node.properties?.className as string[] | undefined) ?? []).includes(name);
+  const columnsOf = (root: Hast): Hast[] => (hasClass(root, "ld-column") ? [root] : (root.children ?? []).flatMap(columnsOf));
+  const tree = (markdown: string) => renderDocumentTree(parseDocument(markdown, "doc.md"), "doc.md", {}, { softBreaks: false, sourceTargets: true }) as unknown as Hast;
+  const srcRange = (node: Hast): TextRange => {
+    const [from, to] = String(node.properties?.dataSrc).split("-").map(Number);
+    return { from: from!, to: to! };
+  };
+  /** The block whose text is `label` (a `data-src` element), written over with `markdown`. */
+  const rewrite = (source: string, label: string, markdown: string): string => {
+    const block = find(tree(source), (node) => node.type === "element" && node.properties?.dataSrc !== undefined && !hasClass(node, "ld-card") && !hasClass(node, "ld-columns") && textOf(node) === label);
+    assert.ok(block, `no block "${label}"`);
+    const edit = blockEdit(source, srcRange(block), markdown);
+    return edit ? applyEdits(source, [edit]) : source;
+  };
+
+  test("a block of a Card block's body and of a column carries its own data-src, the Card block's title none", () => {
+    const source = "<!-- card: Title -->\nInside\n<!-- /card -->\n\n<!-- layout-columns: 2/1 -->\n<!-- col -->\nLeft\n<!-- col -->\nRight\n<!-- /layout-columns -->\n";
+    const root = tree(source);
+    const inside = find(root, (node) => hasClass(node, "ld-card-body"))!;
+    const para = inside.children!.find((node) => node.tagName === "p")!;
+    assert.equal(source.slice(srcRange(para).from, srcRange(para).to), "Inside");
+    const title = find(root, (node) => hasClass(node, "ld-card-title"))!;
+    assert.equal(title.properties?.dataSrc, undefined);
+    const columns = columnsOf(root);
+    assert.deepEqual(columns.map((column) => source.slice(srcRange(column.children![0]!).from, srcRange(column.children![0]!).to)), ["Left", "Right"]);
+  });
+
+  test("nested Card blocks and a column layout inside a Card block: every block carries its range", () => {
+    const source = "<!-- card -->\nOuter\n\n<!-- card -->\nInner\n<!-- /card -->\n\n<!-- layout-columns: 1/1 -->\n<!-- col -->\nA\n<!-- col -->\nB\n<!-- /layout-columns -->\n<!-- /card -->\n";
+    const root = tree(source);
+    for (const label of ["Outer", "Inner", "A", "B"]) {
+      const block = find(root, (node) => node.tagName === "p" && textOf(node) === label)!;
+      assert.equal(source.slice(srcRange(block).from, srcRange(block).to), label);
+    }
+  });
+
+  test("a paragraph in a Card block is rewritten, the comments and the other blocks stay", () => {
+    assert.equal(
+      rewrite("<!-- card: T -->\n\nOne\n\nTwo\n\n<!-- /card -->\n", "One", "Uno **x**"),
+      "<!-- card: T -->\n\nUno **x**\n\nTwo\n\n<!-- /card -->\n",
+    );
+  });
+
+  test("a block in a nested Card block, or in a column inside a Card block, is rewritten", () => {
+    const source = "<!-- card -->\n<!-- card -->\nInner\n<!-- /card -->\n<!-- layout-columns: 1/1 -->\n<!-- col -->\nA\n<!-- col -->\nB\n<!-- /layout-columns -->\n<!-- /card -->\n";
+    assert.equal(rewrite(source, "Inner", "In"), source.replace("Inner", "In"));
+    assert.equal(rewrite(source, "B", "- b1\n- b2"), source.replace("B\n", "- b1\n- b2\n"));
+  });
+
+  test("a block in a Card block inside a section is rewritten", () => {
+    assert.equal(rewrite("## S\n\n<!-- card -->\nIn\n<!-- /card -->\n", "In", "Out"), "## S\n\n<!-- card -->\nOut\n<!-- /card -->\n");
+  });
+
+  test("removing the only block of a Card block keeps the comments, with one blank line between them as before", () => {
+    const out = rewrite("Before\n\n<!-- card: T -->\n\nOnly\n\n<!-- /card -->\n\nAfter\n", "Only", "");
+    assert.equal(out, "Before\n\n<!-- card: T -->\n\n<!-- /card -->\n\nAfter\n");
+  });
+
+  test("removing the only block of a Card block written without blank lines keeps the comments", () => {
+    assert.equal(rewrite("<!-- card: T -->\nOnly\n<!-- /card -->\n", "Only", ""), "<!-- card: T -->\n<!-- /card -->\n");
+    const html = JSON.stringify(tree("<!-- card: T -->\n<!-- /card -->\n"));
+    assert.match(html, /ld-card-body/);
+  });
+
+  test("removing the last block of a Card block keeps the blocks before it", () => {
+    assert.equal(rewrite("<!-- card -->\n\nOne\n\nTwo\n\n<!-- /card -->\n", "Two", ""), "<!-- card -->\n\nOne\n\n<!-- /card -->\n");
+  });
+
+  test("removing a block of a Card block inside a section", () => {
+    assert.equal(rewrite("## S\n\n<!-- card -->\n\nIn\n\n<!-- /card -->\n\nAfter\n", "In", ""), "## S\n\n<!-- card -->\n\n<!-- /card -->\n\nAfter\n");
+  });
+
+  test("removing a block of a column written with blank lines keeps the column comments", () => {
+    const source = "<!-- layout-columns: 2/1 -->\n\n<!-- col -->\n\nLeft\n\n<!-- col -->\n\nRight\n\n<!-- /layout-columns -->\n";
+    assert.equal(rewrite(source, "Left", ""), "<!-- layout-columns: 2/1 -->\n\n<!-- col -->\n\n<!-- col -->\n\nRight\n\n<!-- /layout-columns -->\n");
+    assert.equal(rewrite(source, "Right", ""), "<!-- layout-columns: 2/1 -->\n\n<!-- col -->\n\nLeft\n\n<!-- col -->\n\n<!-- /layout-columns -->\n");
+  });
+
+  test("removing a block of a column layout written without blank lines keeps the column comments", () => {
+    const source = "<!-- layout-columns: 2/1 -->\n<!-- col -->\nLeft\n<!-- col -->\nRight\n<!-- /layout-columns -->\n";
+    assert.equal(rewrite(source, "Left", ""), "<!-- layout-columns: 2/1 -->\n<!-- col -->\n<!-- col -->\nRight\n<!-- /layout-columns -->\n");
+    assert.equal(rewrite(source, "Right", ""), "<!-- layout-columns: 2/1 -->\n<!-- col -->\nLeft\n<!-- col -->\n<!-- /layout-columns -->\n");
+  });
+
+  test("a layout whose column was emptied still renders its columns", () => {
+    const out = rewrite("<!-- layout-columns: 1/1 -->\n<!-- col -->\nLeft\n<!-- col -->\nRight\n<!-- /layout-columns -->\n", "Left", "");
+    const columns = columnsOf(tree(out));
+    assert.deepEqual(columns.map(textOf), ["", "Right"]);
+  });
+});

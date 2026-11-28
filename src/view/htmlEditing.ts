@@ -59,18 +59,22 @@ export function rangeOf(element: Element | null): TextRange | null {
   return match ? { from: Number(match[1]), to: Number(match[2]) } : null;
 }
 
-/** The top-level block of the page (a child of the lead or of a section) holding `target`; a table's wrapper stands for the table. */
-export function topLevelBlock(target: EventTarget | null): HTMLElement | null {
+/**
+ * The block of the page holding `target`: the child of the lead, of a section, of a Card block's body or of a column of a
+ * column layout, the innermost one when they nest; a table's wrapper stands for the table. A Card block's title and the
+ * frames themselves come back as their `div`, which is no block to edit.
+ */
+export function blockAt(target: EventTarget | null): HTMLElement | null {
   let node = target as Element | null;
   if (node?.nodeType !== ELEMENT_NODE) return null;
-  while (node && !(node.parentElement?.matches(".ld-lead, section.ld-section") ?? false)) node = node.parentElement;
+  while (node && !(node.parentElement?.matches(".ld-lead, section.ld-section, .ld-card-body, .ld-column") ?? false)) node = node.parentElement;
   if (!node) return null;
   if (node.matches("div.overflow-x-auto")) return node.querySelector<HTMLElement>(":scope > table");
   return node as HTMLElement;
 }
 
 export function editableBlockAt(target: EventTarget | null): EditableBlock | null {
-  const block = topLevelBlock(target);
+  const block = blockAt(target);
   if (!block) return null;
   if (block.localName === "table") {
     const cell = (target as Element).closest<HTMLElement>("td, th");
