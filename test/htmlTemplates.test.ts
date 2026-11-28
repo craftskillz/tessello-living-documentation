@@ -41,6 +41,13 @@ describe("stylesheets", () => {
     });
   }
 
+  test("the wrapper is the one table scroller: no template makes the table itself a block scroller", () => {
+    for (const template of ["article", "interview-sheet"]) {
+      const css = htmlTemplateOf(template)!.css;
+      assert.doesNotMatch(css, /(^|\n)\s*table\s*\{[^}]*(display:\s*block|overflow-x:\s*auto)/);
+    }
+  });
+
   test("each template keeps its own look", () => {
     assert.match(htmlTemplateOf("interview-sheet")!.css, /--accent: #0f5c5c;/);
     assert.match(htmlTemplateOf("article")!.css, /--accent: #1d4e89;/);

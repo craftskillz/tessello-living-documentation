@@ -58,7 +58,9 @@ export const ARTICLE_CSS = String.raw`
   pre { overflow-x: auto; margin: 1.5rem 0; padding: 1rem 1.2rem; background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px; font-size: .95rem; line-height: 1.55; }
   pre code { padding: 0; background: none; }
 
-  table { display: block; overflow-x: auto; width: 100%; margin: 1.75rem 0; border-collapse: collapse; font: .9rem/1.5 var(--sans); }
+  /* The wrapper div.overflow-x-auto is the one scroller; it carries the vertical margin so it still collapses with its neighbours. */
+  div.overflow-x-auto { margin: 1.75rem 0; }
+  table { width: 100%; margin: 0; border-collapse: collapse; font: .9rem/1.5 var(--sans); }
   th, td { padding: .65rem 1.1rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
   th { border-bottom: 2px solid var(--ink); font-weight: 680; }
   tbody tr:last-child td { border-bottom: 0; }
@@ -100,7 +102,6 @@ export const ARTICLE_CSS = String.raw`
     h2, h3, h4 { break-after: avoid; }
     img, tr, blockquote, pre, section.footnotes li { break-inside: avoid; }
     thead { display: table-header-group; }
-    table { display: table; }
     pre { overflow: visible; white-space: pre-wrap; }
     a { color: inherit; }
   }

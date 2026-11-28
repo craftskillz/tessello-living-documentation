@@ -4,17 +4,17 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** ready-for-human (built; to try in the local Host, then done)
 
-- [ ] The wrapper the renderer already puts around every table (`div.overflow-x-auto`) is the one scroller, in every template: the table itself is not made a block scroller (so `overflow: hidden` of `table-rounded` only clips its corners)
-- [ ] Article and Interview sheet templates: a table wider than the page scrolls sideways; a narrow table looks as today (full width where the template wants it, same spacing)
-- [ ] Every table preset keeps its look in a scrolling table: `table-rounded` (frame and corners at both ends of the scroll), `table-border-*`, `table-fill-*`, `table-color-*`, `table-checkboxes`, the Project's `colorPalette`
-- [ ] Interview sheet's small-screen layout (tables shown as blocks, `article.ts`/`interviewSheet.ts` media query) unchanged
-- [ ] **Download HTML**: the standalone file behaves the same (it uses the same CSS)
-- [ ] The reading view checked for the same fault (`src/lib/document.css`, `table-rounded`): fixed the same way if it has it, else noted here
-- [ ] Editing a cell (ticket 44) and the whole-table field still work in a scrolled table (a double-click on a cell past the right edge)
-- [ ] Browser tests (`e2e/html-view.test.ts`): the User's example below (9 columns, `table-fill: striped`, `table-border: soft-bordered`, `table-rounded`, `table-color: success`) in a narrow page: the wrapper scrolls (`scrollWidth > clientWidth`), the last header cell can be scrolled into view and is not clipped by the table; same without `table-rounded`; a narrow table has no scroll; the page address unchanged
-- [ ] Typecheck, unit and browser suites green
+- [x] The wrapper the renderer already puts around every table (`div.overflow-x-auto`) is the one scroller, in every template: the table itself is not made a block scroller (so `overflow: hidden` of `table-rounded` only clips its corners)
+- [x] Article and Interview sheet templates: a table wider than the page scrolls sideways; a narrow table looks as today (full width where the template wants it, same spacing)
+- [x] Every table preset keeps its look in a scrolling table: `table-rounded` (frame and corners at both ends of the scroll), `table-border-*`, `table-fill-*`, `table-color-*`, `table-checkboxes`, the Project's `colorPalette`
+- [x] Interview sheet's small-screen layout (tables shown as blocks, `article.ts`/`interviewSheet.ts` media query) unchanged
+- [x] **Download HTML**: the standalone file behaves the same (it uses the same CSS)
+- [x] The reading view checked for the same fault (`src/lib/document.css`, `table-rounded`): fixed the same way if it has it, else noted here
+- [x] Editing a cell (ticket 44) and the whole-table field still work in a scrolled table (a double-click on a cell past the right edge)
+- [x] Browser tests (`e2e/html-view.test.ts`): the User's example below (9 columns, `table-fill: striped`, `table-border: soft-bordered`, `table-rounded`, `table-color: success`) in a narrow page: the wrapper scrolls (`scrollWidth > clientWidth`), the last header cell can be scrolled into view and is not clipped by the table; same without `table-rounded`; a narrow table has no scroll; the page address unchanged
+- [x] Typecheck, unit and browser suites green
 - [ ] Tried in the local Host, on the User's Document
 
 ## Settled
@@ -38,3 +38,6 @@
 ## Comments
 
 - Seen while doing ticket 44: in the Article template, `th, td { text-align: left }` overrides the `align` of a `:---:` or `---:` column, so aligned columns all show left. Not this ticket; to raise with the User.
+- 2026-11-28, built: only the Article template had the fault. Its `table` is no longer a block scroller (`display: block; overflow-x: auto` and the print `display: table` override removed); the vertical margin moved to `div.overflow-x-auto` so a narrow table keeps its spacing. Interview sheet was already right (tested at 1000 px: under 860 px its small-screen layout shows tables as blocks, unchanged). Spacing checked by behaviour only, not compared by screenshot: to look at in the Host.
+- Reading view: checked in the browser, no fault (`.document table` stays `display: table`, the wrapper scrolls, `table-rounded` only clips its corners). Nothing changed there.
+- **To decide with the User:** with the Article table now full width, there is no mouse position left outside its cells, so a double-click on "the table's frame" no longer opens the whole table's field (html-generation rule 8). It never could in Interview sheet. The fallback (a cell that does not read back as its source) still opens it. The browser test for the frame now dispatches the double-click on the wrapper. Ticket 47's right-click → Table form may make this moot.

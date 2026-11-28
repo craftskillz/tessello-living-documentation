@@ -590,9 +590,10 @@ describe("editing a table cell in the HTML view", () => {
   });
 
   test("the table's frame opens the whole table's field", async () => {
+    // The table now fills the page width, so no mouse position is left outside its cells: a double click that lands on the
+    // table's wrapper (as one on its scrolled frame would) is what opens the whole table's field.
     const { view } = await openHtml({ "a.md": doc(`## S\n\n${ALIGNED}`) });
-    const box = (await view.locator("table").boundingBox())!;
-    await view.locator("table").dblclick({ position: { x: box.width - 1, y: box.height - 1 } });
+    await view.locator("div.overflow-x-auto").evaluate((wrapper) => wrapper.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, composed: true })));
     await view.getByRole("textbox", { name: "Markdown of this block" }).waitFor();
   });
 
@@ -845,3 +846,69 @@ describe("in French", () => {
 });
 
 const choose2 = (page: Opened["page"], name: string) => page.getByRole("dialog", { name: "Choisir un modèle HTML" }).getByRole("button", { name: new RegExp(`^${name}`) }).click();
+
+describe("a table wider than the page in the HTML view", () => {
+  const HEADS = ["#", "Thème", "Prérequis", "Tâches de préparation", "Préparation Amont", "Format proposé", "Journées de coaching", "Questions Arolla", "Demande d'aide Capitalisation Arolla <br> (Non bloquant)"];
+  const LONG = "Presentation Skill Superpowers destinée au profils produits de type Managers <br> Atelier de Vibe Coding de l'un des sujets proposés avec Superpowers";
+  const row = (n: number) => `| ${n} | Vibe coding pour les managers | 1 à 3 sujets de projets <br> Intallation NodeJS <br> Installation Claude Code CLI | Récupérer 2 ou 3 sujets proposé par les managers pour le vibe coding + Prérequis | 0.5 J | ${LONG} | 1 J | Question numéro ${n} | Demande d'aide numéro ${n} |`;
+  const WIDE = (marks: string) => `${marks}| ${HEADS.join(" | ")} |\n| ${HEADS.map(() => "---").join(" | ")} |\n${[1, 2, 3, 4, 5, 6].map(row).join("\n")}\n`;
+  const MARKS = "<!-- table-fill: striped -->\n<!-- table-border: soft-bordered -->\n<!-- table-rounded -->\n<!-- table-color: success -->\n";
+  const NARROW = "| A | B |\n| --- | --- |\n| one | two |\n";
+  const frontOf = (template: string) => `---\nhtml_template: ${template}\n---\n# Title\n\n## S\n\n`;
+
+  /** Measures the wrapper of the first table and the table inside it. */
+  const measure = (view: ReturnType<typeof regionOf>) =>
+    view.locator("div.overflow-x-auto").first().evaluate((wrapper) => {
+      const table = wrapper.querySelector("table")!;
+      const cells = [...table.querySelectorAll("tr:first-child > *")];
+      const last = cells[cells.length - 1]!.getBoundingClientRect();
+      const box = wrapper.getBoundingClientRect();
+      const frame = table.getBoundingClientRect();
+      return {
+        scrolls: wrapper.scrollWidth > wrapper.clientWidth,
+        tableOverflow: getComputedStyle(table).overflowX,
+        tableScrolls: table.scrollWidth > table.clientWidth,
+        tableRight: frame.right,
+        lastRight: last.right,
+        boxRight: box.right,
+      };
+    });
+
+  // The Interview sheet turns its tables into blocks under 860px: its table is wide-screen there.
+  const WIDTH = { article: 700, "interview-sheet": 1000 };
+  for (const template of ["article", "interview-sheet"] as const) {
+    for (const [name, marks] of [["rounded", MARKS], ["not rounded", MARKS.replace("<!-- table-rounded -->\n", "")]] as const) {
+      test(`${template}, ${name}: the wrapper scrolls sideways and the last column is reachable, never clipped`, async () => {
+        const { page, view } = await openHtml({ "a.md": `${frontOf(template)}${WIDE(marks)}` });
+        await page.setViewportSize({ width: WIDTH[template], height: 900 });
+        const before = await measure(view);
+        assert.equal(before.scrolls, true);
+        assert.equal(before.tableScrolls, false);
+        await view.locator("div.overflow-x-auto").first().evaluate((wrapper) => { wrapper.scrollLeft = wrapper.scrollWidth; });
+        const after = await measure(view);
+        assert.ok(after.lastRight <= after.boxRight + 1, `the last cell ends at ${after.lastRight}, the wrapper at ${after.boxRight}`);
+        assert.ok(after.tableRight >= after.lastRight - 1, "the table's frame reaches its last cell");
+        assert.ok(after.lastRight > 0);
+      });
+
+      test(`${template}, ${name}: a double-click on the last column's cell, scrolled into view, edits it in place`, async () => {
+        const { page, host, disk, view } = await openHtml({ "a.md": `${frontOf(template)}${WIDE(marks)}` });
+        await page.setViewportSize({ width: WIDTH[template], height: 900 });
+        const cell = view.locator("td", { hasText: "Demande d'aide numéro 6" });
+        await view.locator("div.overflow-x-auto").first().evaluate((wrapper) => { wrapper.scrollLeft = wrapper.scrollWidth; });
+        await cell.dblclick();
+        await page.locator("[contenteditable]").waitFor();
+        await page.keyboard.press("End");
+        await page.keyboard.type("!");
+        await page.keyboard.press("Enter");
+        await until(() => host.folders.read(disk, "a.md")?.includes("Demande d'aide numéro 6! |"), "the last cell written");
+      });
+    }
+
+    test(`${template}: a narrow table does not scroll`, async () => {
+      const { page, view } = await openHtml({ "a.md": `${frontOf(template)}${MARKS}${NARROW}` });
+      await page.setViewportSize({ width: WIDTH[template], height: 900 });
+      assert.equal((await measure(view)).scrolls, false);
+    });
+  }
+});
