@@ -2,6 +2,7 @@
 // Markdown, and written over the block's lines. No DOM globals: a node of a shadow root or of a test fits `BlockNode`.
 
 import type { TextEdit, TextRange } from "./edits.ts";
+import { alignTable } from "./tables.ts";
 
 /** The part of a DOM node read here: an element of a shadow root or of an iframe fits it. */
 export interface BlockNode {
@@ -15,6 +16,8 @@ export interface BlockNode {
 export interface BlockMarkdownOptions {
   /** The Project setting: a line ending renders as a line break, so a `<br>` is written back as a plain newline. */
   softBreaks: boolean;
+  /** Reading a table cell: a break is always `<br>` and a pipe is escaped (a row is split before the inline Markdown is read). */
+  cell?: boolean;
 }
 
 const ELEMENT_NODE = 1;
@@ -35,6 +38,7 @@ function childrenMarkdown(node: BlockNode, options: BlockMarkdownOptions): strin
     if (part === null) return null;
     // The renderer writes a newline after each `<br>`: it is the source's line ending, not text.
     if (afterBreak && child.nodeType === TEXT_NODE) part = part.replace(/^\r?\n/, "");
+    if (options.cell && child.nodeType === TEXT_NODE) part = part.replace(/\|/g, "\\|").replace(/\r?\n/g, "<br>");
     afterBreak = child.nodeType === ELEMENT_NODE && child.nodeName.toLowerCase() === "br";
     markdown += part;
   }
@@ -60,7 +64,7 @@ function elementMarkdown(element: BlockNode, options: BlockMarkdownOptions): str
   }
   // A span the renderer emits has a class (unresolved link, missing image, callout icon): not Markdown text.
   if (name === "font" || (name === "span" && classes(element).length === 0)) return childrenMarkdown(element, options);
-  if (name === "br") return options.softBreaks ? "\n" : HARD_BREAK;
+  if (name === "br") return options.cell ? "<br>" : options.softBreaks ? "\n" : HARD_BREAK;
   if (name === "sup") return footnoteMarkdown(element);
   if (name === "mark") return classes(element).includes("ld-tag-marker") ? attribute("title") : null;
   if (name === "img") {
@@ -94,6 +98,21 @@ export function blockToMarkdown(block: BlockNode, options: BlockMarkdownOptions)
   if (name !== "p" && prefix === undefined) return null;
   const inner = childrenMarkdown(block, options);
   return inner === null ? null : (prefix ?? "") + inner;
+}
+
+/** The renderer's filler for an empty cell. */
+const EMPTY_CELL = "\u00a0";
+
+/**
+ * A table cell (`td` or `th`) of the page, read back as the Markdown written between its pipes: the inline rules of
+ * `blockToMarkdown`, with a line break as `<br>` and every pipe escaped, inline code included. null: another block,
+ * or anything but known inline Markdown inside.
+ */
+export function cellToMarkdown(cell: BlockNode): string | null {
+  const name = cell.nodeName.toLowerCase();
+  if (name !== "td" && name !== "th") return null;
+  const inner = childrenMarkdown(cell, { softBreaks: false, cell: true });
+  return inner === EMPTY_CELL ? "" : inner;
 }
 
 export function sameIgnoringWhitespace(a: string, b: string): boolean {
@@ -139,4 +158,36 @@ export function blockEdit(text: string, range: TextRange, markdown: string): Tex
     if (to === text.length) while (from > 0 && isBlankLine(text.slice(previousStart(from), from))) from = previousStart(from);
   }
   return { range: { from, to }, text: "" };
+}
+
+const isBlank = (char: string | undefined): boolean => char === " " || char === "\t";
+
+/**
+ * The edit that writes `markdown` as the content of one table cell: `table` is the table's `data-src` range, `cell` the
+ * cell's content range. The cell keeps one space against each of its pipes (none at the edge of a row written without
+ * outer pipes). A table whose lines were aligned is written aligned again, whole; otherwise only the cell changes.
+ * null when the cell already holds `markdown`.
+ */
+export function cellEdit(text: string, table: TextRange, cell: TextRange, markdown: string): TextEdit | null {
+  const content = markdown.trim();
+  if (content === text.slice(cell.from, cell.to)) return null;
+
+  let from = cell.from;
+  while (isBlank(text[from - 1])) from--;
+  const pipeBefore = text[from - 1] === "|";
+  let to = cell.to;
+  while (isBlank(text[to])) to++;
+  const pipeAfter = text[to] === "|";
+  if (!pipeBefore) from = cell.from;
+  if (!pipeAfter) to = cell.to;
+  const written = (pipeBefore ? " " : "") + content + (pipeAfter ? " " : "");
+
+  const lines = blockLines(text, table);
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const original = text.slice(lines.from, lines.to).split(/\r?\n/);
+  const column = table.from - lines.from;
+  if (alignTable(original, column).join("\n") !== original.join("\n")) return { range: { from, to }, text: written };
+
+  const edited = (text.slice(lines.from, from) + written + text.slice(to, lines.to)).split(/\r?\n/);
+  return { range: lines, text: alignTable(edited, column).join(eol) };
 }

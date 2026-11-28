@@ -5,7 +5,7 @@
   import type { Snippet } from "svelte";
   import type { DocumentModel } from "../lib/document.ts";
   import type { TextEdit, TextRange } from "../lib/edits.ts";
-  import { blockEdit, blockLines, blockToMarkdown, sameIgnoringWhitespace } from "../lib/htmlEdits.ts";
+  import { blockEdit, blockLines, blockToMarkdown, cellEdit, cellToMarkdown, sameIgnoringWhitespace } from "../lib/htmlEdits.ts";
   import { htmlSectionAt } from "../lib/sections.ts";
   import type { DocumentText } from "../lib/project.ts";
     import { htmlPage, standaloneHtml } from "../lib/htmlPage.ts";
@@ -170,19 +170,24 @@
     status = null;
   };
 
-  /** Writes `markdown` over the lines of the block; what the edit does next depends on the answer. */
-  async function commit(base: DocumentText, range: TextRange, markdown: string): Promise<CommitResult> {
-    const change = blockEdit(base.text, range, markdown);
+  /** Writes `change` (null: nothing to write); what the edit does next depends on the answer. */
+  async function write(base: DocumentText, change: TextEdit | null): Promise<CommitResult> {
     if (!change) return "unchanged";
     const result = await onedit(base, change);
     status = result === "conflict" ? t("htmlConflict") : null;
     return result === "saved" ? "saved" : "stay";
   }
 
+  const commit = (base: DocumentText, range: TextRange, markdown: string) => write(base, blockEdit(base.text, range, markdown));
+
   /** The double click: a paragraph or heading in place, the other blocks as Markdown in a field. */
   function edit(target: EventTarget | null, base: DocumentText, root: ShadowRoot) {
     const found = editableBlockAt(target);
     if (!found) return;
+    if (found.mode === "cell") {
+      editCell(found.block, found.range, found.table, base);
+      return;
+    }
     const { block, range, mode } = found;
     const lines = blockLines(base.text, range);
     const handlers = { onCommit: (markdown: string) => commit(base, range, markdown), onClose: closed };
@@ -201,6 +206,24 @@
     }
     editOpen = true;
     startInlineEdit(block, { ...handlers, read, softBreaks, onUnconvertible: () => (status = t("htmlUnconvertible")) });
+  }
+
+  /** A cell in place; one that does not read back as its source opens the whole table's field, the safe way. */
+  function editCell(cell: HTMLElement, range: TextRange, table: { element: HTMLElement; range: TextRange }, base: DocumentText) {
+    const markdown = cellToMarkdown(cell);
+    editOpen = true;
+    if (markdown !== null && sameIgnoringWhitespace(markdown, base.text.slice(range.from, range.to))) {
+      startInlineEdit(cell, {
+        onCommit: (typed) => write(base, cellEdit(base.text, table.range, range, typed)),
+        onClose: closed,
+        read: () => cellToMarkdown(cell),
+        softBreaks,
+        onUnconvertible: () => (status = t("htmlUnconvertible")),
+      });
+      return;
+    }
+    const lines = blockLines(base.text, table.range);
+    startSourceEdit(table.element, base.text.slice(lines.from, lines.to), t("htmlSourceLabel"), { onCommit: (typed) => commit(base, table.range, typed), onClose: closed });
   }
 
   function activate(event: Event, element: HTMLElement) {

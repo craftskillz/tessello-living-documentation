@@ -44,8 +44,8 @@ describe("a table with check boxes", () => {
   test("the table is marked and each body row's first cell is a box; a checked row is marked", () => {
     const html = render(TABLE);
     assert.match(html, /<table class="table-checkboxes" data-table-checkboxes="" /);
-    assert.match(html, /<tr class="ld-checked">\n<td class="ld-check-cell"><input type="checkbox" checked data-table-check="\d+-\d+"><\/td>\n<td>Spec<\/td>/);
-    assert.match(html, /<tr>\n<td class="ld-check-cell"><input type="checkbox" data-table-check="\d+-\d+"><\/td>\n<td>Tests<\/td>/);
+    assert.match(html, /<tr class="ld-checked">\n<td data-src="\d+-\d+" class="ld-check-cell"><input type="checkbox" checked data-table-check="\d+-\d+"><\/td>\n<td data-src="\d+-\d+">Spec<\/td>/);
+    assert.match(html, /<tr>\n<td data-src="\d+-\d+" class="ld-check-cell"><input type="checkbox" data-table-check="\d+-\d+"><\/td>\n<td data-src="\d+-\d+">Tests<\/td>/);
     assert.equal((html.match(/<input/g) ?? []).length, 3);
   });
 
@@ -56,13 +56,13 @@ describe("a table with check boxes", () => {
   });
 
   test("a first cell holding other text stays as written", () => {
-    assert.match(render("<!-- table-checkboxes -->\n| | a |\n|---|---|\n| done | 1 |\n"), /<tr>\n<td>done<\/td>/);
+    assert.match(render("<!-- table-checkboxes -->\n| | a |\n|---|---|\n| done | 1 |\n"), /<tr>\n<td data-src="\d+-\d+">done<\/td>/);
   });
 
   test("without the directive, [x] is plain text", () => {
     const html = render("| | a |\n|---|---|\n| [x] | 1 |\n");
     assert.doesNotMatch(html, /<input|ld-checked/);
-    assert.match(html, /<td>\[x\]<\/td>/);
+    assert.match(html, /<td data-src="\d+-\d+">\[x\]<\/td>/);
   });
 
   test("table-checkboxes with a value is ignored", () => {

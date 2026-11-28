@@ -4,8 +4,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { parseDocument } from "../src/lib/document.ts";
-import { applyEdits } from "../src/lib/edits.ts";
-import { blockEdit, blockLines, blockToMarkdown, sameIgnoringWhitespace, type BlockNode } from "../src/lib/htmlEdits.ts";
+import { applyEdits, type TextRange } from "../src/lib/edits.ts";
+import { blockEdit, blockLines, blockToMarkdown, cellEdit, cellToMarkdown, sameIgnoringWhitespace, type BlockNode } from "../src/lib/htmlEdits.ts";
 import { renderDocumentTree } from "../src/lib/render.ts";
 
 type Hast = { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: Hast[] };
@@ -184,5 +184,172 @@ describe("blockEdit", () => {
     const list = html.children.find((node) => node.type === "element" && node.tagName === "ul");
     const [from, to] = String((list as { properties: Record<string, unknown> }).properties.dataSrc).split("-").map(Number);
     assert.equal(apply(text, { from: from!, to: to! }, "- a\n- b\n- c"), "# T\n\nIntro\n\n- a\n- b\n- c\n\nEnd\n");
+  });
+});
+
+// Editing a table cell in place (ticket 44).
+
+interface TableCell {
+  node: BlockNode;
+  range: TextRange;
+}
+
+const rangeOf = (node: Hast): TextRange => {
+  const [from, to] = String(node.properties?.dataSrc).split("-").map(Number);
+  return { from: from!, to: to! };
+};
+
+/** The first table of `text` as the page shows it: its range and its cells (th, then td) in reading order. */
+function tableOf(text: string, softBreaks = false): { table: TextRange; cells: TableCell[] } {
+  const tree = renderDocumentTree(parseDocument(text, "doc.md"), "doc.md", {}, { softBreaks, sourceTargets: true });
+  const found = (nodes: Hast[]): Hast | undefined => {
+    for (const node of nodes) {
+      if (node.tagName === "table") return node;
+      const inner = found(node.children ?? []);
+      if (inner) return inner;
+    }
+    return undefined;
+  };
+  const table = found(tree.children as Hast[])!;
+  const cells: TableCell[] = [];
+  const collect = (node: Hast): void => {
+    if (node.tagName === "td" || node.tagName === "th") cells.push({ node: wrap(node), range: rangeOf(node) });
+    else (node.children ?? []).forEach(collect);
+  };
+  collect(table);
+  return { table: rangeOf(table), cells };
+}
+
+const cellMarkdown = (text: string, index = 0, softBreaks = false) => cellToMarkdown(tableOf(text, softBreaks).cells[index]!.node);
+
+describe("cellToMarkdown", () => {
+  test("a plain cell and the inline Markdown of a paragraph", () => {
+    assert.equal(cellMarkdown("| Plain |\n| - |\n"), "Plain");
+    assert.equal(cellMarkdown("| a **b** *c* ~~d~~ `e` [f](?doc=a) |\n| - |\n"), "a **b** *c* ~~d~~ `e` [f](?doc=a)");
+    assert.equal(cellMarkdown("| - |\n| - |\n| A <todo> note |\n", 1), "A <todo> note");
+  });
+
+  test("a pipe is written back escaped, in text and in inline code", () => {
+    assert.equal(cellMarkdown("| x\\|y |\n| - |\n"), "x\\|y");
+    assert.equal(cellMarkdown("| `p\\|q` |\n| - |\n"), "`p\\|q`");
+  });
+
+  test("a <br> of the source reads back as <br>, whatever softBreaks is", () => {
+    assert.equal(cellMarkdown("| l1<br>l2 |\n| - |\n"), "l1<br>l2");
+    assert.equal(cellMarkdown("| l1<br>l2 |\n| - |\n", 0, true), "l1<br>l2");
+  });
+
+  test("a newline typed in the cell reads back as <br>", () => {
+    const cell: BlockNode = {
+      nodeType: 1,
+      nodeName: "TD",
+      nodeValue: null,
+      childNodes: [{ nodeType: 3, nodeName: "#text", nodeValue: "l1\nl2", childNodes: [] }],
+    };
+    assert.equal(cellToMarkdown(cell), "l1<br>l2");
+  });
+
+  test("the filler of an empty cell reads back as empty", () => {
+    assert.equal(cellMarkdown("| a |   |\n| - | - |\n", 1), "");
+  });
+
+  test("anything but known inline Markdown gives null, and so does a block that is not a cell", () => {
+    const div: BlockNode = { nodeType: 1, nodeName: "DIV", nodeValue: null, childNodes: [] };
+    const cell: BlockNode = { nodeType: 1, nodeName: "TD", nodeValue: null, childNodes: [div] };
+    assert.equal(cellToMarkdown(cell), null);
+    assert.equal(cellToMarkdown(firstBlock("Plain")), null);
+  });
+
+  test("round trip: every cell of a rendered table reads back as its source", () => {
+    const text = [
+      "| H1 | **H2** | `p\\|q` |",
+      "| :--- | :---: | ---: |",
+      "| a\\|b | l1<br>l2 | [x](?doc=a) |",
+      "|  | ![i](images/a.png) | A <todo> |",
+      "",
+    ].join("\n");
+    const { cells } = tableOf(text);
+    assert.equal(cells.length, 9);
+    for (const { node, range } of cells) assert.equal(cellToMarkdown(node), text.slice(range.from, range.to));
+  });
+});
+
+describe("cellEdit", () => {
+  /** `markdown` written over the cell at `index` of the first table of `text`. */
+  function edit(text: string, index: number, markdown: string): string | null {
+    const { table, cells } = tableOf(text);
+    const found = cellEdit(text, table, cells[index]!.range, markdown);
+    return found === null ? null : applyEdits(text, [found]);
+  }
+
+  test("a table that was not aligned: only the cell's span changes", () => {
+    assert.equal(edit("| a | b |\n| - | - |\n| c | d |\n", 2, "new"), "| a | b |\n| - | - |\n| new | d |\n");
+    assert.equal(edit("|a|b|\n|-|-|\n|c|d|\n", 3, "D"), "|a|b|\n|-|-|\n|c| D |\n");
+  });
+
+  test("a pipe in the new Markdown stays escaped", () => {
+    assert.equal(edit("| a | b |\n| - | - |\n", 0, "x\\|y"), "| x\\|y | b |\n| - | - |\n");
+  });
+
+  test("an aligned table is written aligned again, a wider value included", () => {
+    const text = "| Name | Qty |\n| ---- | --- |\n| Bolt | 4   |\n";
+    assert.equal(edit(text, 2, "Hex bolt"), "| Name     | Qty |\n| -------- | --- |\n| Hex bolt | 4   |\n");
+    assert.equal(edit(text, 3, "7"), "| Name | Qty |\n| ---- | --- |\n| Bolt | 7   |\n");
+  });
+
+  test("a centred and a right-aligned column stay so", () => {
+    const text = "|   A   |    B |\n| :---: | ---: |\n|   x   |    y |\n";
+    assert.equal(edit(text, 2, "long one"), "|    A     |    B |\n| :------: | ---: |\n| long one |    y |\n");
+    assert.equal(edit(text, 3, "yyyyyy"), "|   A   |      B |\n| :---: | -----: |\n|   x   | yyyyyy |\n");
+  });
+
+  test("an empty Markdown empties the cell, the row and the table stay", () => {
+    assert.equal(edit("| a | b |\n| - | - |\n| c | d |\n", 2, ""), "| a | b |\n| - | - |\n|  | d |\n");
+    assert.equal(edit("| a | b |\n| --- | --- |\n| c | d |\n", 1, ""), "| a |  |\n| --- | --- |\n| c | d |\n");
+  });
+
+  test("an empty cell can be filled", () => {
+    assert.equal(edit("| a | b |\n| - | - |\n| c |  |\n", 3, "D"), "| a | b |\n| - | - |\n| c | D |\n");
+  });
+
+  test("a row written without outer pipes gets no space at the line's edge", () => {
+    assert.equal(edit("a | b\n--- | ---\nc | d\n", 2, "new"), "a | b\n--- | ---\nnew | d\n");
+    assert.equal(edit("a | b\n--- | ---\nc | d\n", 3, "new"), "a | b\n--- | ---\nc | new\n");
+  });
+
+  test("a table inside a quote keeps its prefix, aligned or not", () => {
+    assert.equal(edit("> | a | b |\n> | - | - |\n> | c | d |\n", 2, "new"), "> | a | b |\n> | - | - |\n> | new | d |\n");
+    assert.equal(
+      edit("> | a   | b   |\n> | --- | --- |\n> | c   | d   |\n", 2, "new!"),
+      "> | a    | b   |\n> | ---- | --- |\n> | new! | d   |\n",
+    );
+  });
+
+  test("a table inside a list item", () => {
+    assert.equal(
+      edit("- | a   | b   |\n  | --- | --- |\n  | c   | d   |\n", 3, "dd"),
+      "- | a   | b   |\n  | --- | --- |\n  | c   | dd  |\n",
+    );
+  });
+
+  test("a file with CRLF line endings keeps them, aligned or not", () => {
+    assert.equal(edit("| a | b |\r\n| - | - |\r\n| c | d |\r\n", 2, "new"), "| a | b |\r\n| - | - |\r\n| new | d |\r\n");
+    assert.equal(
+      edit("| a   | b   |\r\n| --- | --- |\r\n| c   | d   |\r\n", 2, "new!"),
+      "| a    | b   |\r\n| ---- | --- |\r\n| new! | d   |\r\n",
+    );
+  });
+
+  test("nothing changes: null", () => {
+    assert.equal(edit("| a | b |\n| - | - |\n| c | d |\n", 2, "c"), null);
+    assert.equal(edit("| a   | b   |\n| --- | --- |\n| c   | d   |\n", 2, "c"), null);
+    assert.equal(edit("| a | b |\n| - | - |\n| c |  |\n", 3, ""), null);
+  });
+
+  test("text around the table stays untouched, the frontmatter included", () => {
+    assert.equal(
+      edit("---\ntitle: T\n---\nBefore\n\n| a | b |\n| - | - |\n\nAfter\n", 1, "bee"),
+      "---\ntitle: T\n---\nBefore\n\n| a | bee |\n| - | - |\n\nAfter\n",
+    );
   });
 });

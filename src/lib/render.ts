@@ -19,6 +19,7 @@ import { type KanbanBlock, parseKanbanBlock } from "./kanban.ts";
 import { isMarkerName, pillLabel, TAG_SOURCE } from "./tagMarkers.ts";
 import { headingId, resolveImage, resolveLink } from "./links.ts";
 import { checkOfCell } from "./tableChecks.ts";
+import { cellContentRange } from "./tables.ts";
 
 const BLOCKS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "li", "pre", "table", "hr"]);
 const HEADINGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
@@ -255,6 +256,10 @@ function annotate(element: Element, { path, bodyStart, rendered, sourceTargets, 
   }
   if (element.tagName === "td" || element.tagName === "th") {
     if (element.children.length === 0) element.children = [{ type: "text", value: "\u00a0" }];
+    if (start !== undefined && end !== undefined) {
+      const content = cellContentRange(text.slice(start, end));
+      element.properties.dataSrc = `${bodyStart + start + content.from}-${bodyStart + start + content.to}`;
+    }
   }
   if (element.tagName === "a") return linkOf(element, path, sourceTargets);
   if (element.tagName === "img") return imageOf(element, path, sourceTargets);

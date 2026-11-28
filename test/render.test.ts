@@ -301,7 +301,7 @@ describe("Tag markers", () => {
   });
 
   test("a marker works in a table cell, a heading, a list, a quote and a compare block, after an entity too", () => {
-    assert.match(render("| a |\n|---|\n| <todo> |\n"), /<td><mark class="ld-tag-marker".*?data-src="14-20">todo<\/mark>/);
+    assert.match(render("| a |\n|---|\n| <todo> |\n"), /<td data-src="\d+-\d+"><mark class="ld-tag-marker".*?data-src="14-20">todo<\/mark>/);
     assert.match(render("# Title <todo>\n"), /<h1 id="title" data-src="0-14">Title <mark.*?data-src="8-14">todo<\/mark><\/h1>/);
     assert.match(render("- <todo>\n"), /<li data-src="0-8"><mark.*?data-src="2-8">/);
     assert.match(render("> a\n> <todo>\n"), /<mark.*?data-src="6-12">todo<\/mark>/);
@@ -647,7 +647,7 @@ describe("sourceTargets option (links and images as written)", () => {
 describe("<br> line breaks", () => {
   test("a <br> in a table cell is a line break, in each of its spellings", () => {
     const html = render("| A |\n| --- |\n| l1<br>l2 |\n| m1<br/>m2 |\n| n1<br />n2 |\n| o1<BR>o2 |\n");
-    for (const [a, b] of [["l1", "l2"], ["m1", "m2"], ["n1", "n2"], ["o1", "o2"]]) assert.match(html, new RegExp(`<td>${a}<br>\n${b}</td>`));
+    for (const [a, b] of [["l1", "l2"], ["m1", "m2"], ["n1", "n2"], ["o1", "o2"]]) assert.match(html, new RegExp(`<td data-src="\\d+-\\d+">${a}<br>\n${b}</td>`));
   });
 
   test("a <br> in a paragraph is a line break too", () => {
@@ -657,5 +657,47 @@ describe("<br> line breaks", () => {
   test("a <br> with attributes, or in inline code, is not one", () => {
     assert.equal(render('a<br class="x">b\n'), '<p data-src="0-16">ab</p>');
     assert.equal(render("`a<br>b`\n"), '<p data-src="0-8"><code>a&#x3C;br>b</code></p>');
+  });
+});
+
+describe("table cell ranges", () => {
+  /** The content slice of each td/th of `text`, as its data-src gives it, in reading order. */
+  function cells(text: string): string[] {
+    const html = render(text);
+    return [...html.matchAll(/<t[dh][^>]*? data-src="(\d+)-(\d+)"/g)].map((m) => text.slice(Number(m[1]), Number(m[2])));
+  }
+
+  test("a cell's range is its content, without the pipes and the spaces around", () => {
+    assert.deepEqual(cells("| a | b |\n| - | - |\n| c | d |\n"), ["a", "b", "c", "d"]);
+  });
+
+  test("an escaped pipe stays in the content, the unescaped pipe closing the last cell does not", () => {
+    assert.deepEqual(cells("| x\\|y |\n| - |\n"), ["x\\|y"]);
+    assert.deepEqual(cells("|c |\n|-|\n"), ["c"]);
+  });
+
+  test("a row without outer pipes", () => {
+    assert.deepEqual(cells("a | b\n--- | ---\nr | s\n"), ["a", "b", "r", "s"]);
+  });
+
+  test("an empty cell has a collapsed range right after its leading pipe, and keeps its filler", () => {
+    const text = "| a |   |\n| - | - |\n";
+    const html = render(text);
+    const m = /<th data-src="(\d+)-(\d+)"> <\/th>/.exec(html)!;
+    assert.ok(m, html);
+    assert.equal(m[1], m[2]);
+    assert.equal(text.slice(0, Number(m[1])), "| a |");
+  });
+
+  test("the offsets count the frontmatter", () => {
+    const text = "---\ntitle: T\n---\n| a |\n| - |\n";
+    assert.deepEqual(cells(text), ["a"]);
+  });
+
+  test("the check boxes of a table-checkboxes table keep their cell, and the other cells have ranges", () => {
+    const text = "<!-- table-checkboxes -->\n|   | Task |\n|---|---|\n| [x] | Spec |\n";
+    const html = render(text);
+    assert.match(html, /data-table-check="/);
+    assert.ok(cells(text).includes("Spec"));
   });
 });

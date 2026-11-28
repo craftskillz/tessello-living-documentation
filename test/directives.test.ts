@@ -8,6 +8,8 @@ import { parseCardComment } from "../src/lib/directives.ts";
 import { renderDocument } from "../src/lib/render.ts";
 
 const render = (text: string, path = "guide/intro.md") => renderDocument(parseDocument(text, path), path, {}, { softBreaks: false });
+/** The cells' own data-src (ticket 44) are tested in render.test.ts: here the cells are compared without them. */
+const renderPlain = (text: string) => render(text).replace(/<(t[dh]) data-src="\d+-\d+">/g, "<$1>");
 
 const TABLE = "| a | b |\n|---|---|\n| 1 | 2 |\n";
 const TABLE_HTML = "<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>1</td>\n<td>2</td>\n</tr>\n</tbody>\n</table></div>";
@@ -17,7 +19,7 @@ describe("table directives", () => {
     const text = `<!-- table-style: intermediate -->\n<!-- table-fill: striped -->\n<!-- table-border: bordered -->\n<!-- table-rounded -->\n<!-- table-color: info -->\n${TABLE}`;
     const start = text.indexOf("| a");
     assert.equal(
-      render(text),
+      renderPlain(text),
       `<div class="overflow-x-auto"><table class="table-style-intermediate table-fill-striped table-border-bordered table-rounded table-color-info" data-table-style="intermediate" data-table-fill="striped" data-table-border="bordered" data-table-rounded="" data-table-color="info" data-src="${start}-${text.length - 1}">\n${TABLE_HTML}`,
     );
   });
@@ -51,7 +53,7 @@ describe("table directives", () => {
   });
 
   test("a table without directives is only wrapped", () => {
-    assert.equal(render(TABLE), `<div class="overflow-x-auto"><table data-src="0-${TABLE.length - 1}">\n${TABLE_HTML}`);
+    assert.equal(renderPlain(TABLE), `<div class="overflow-x-auto"><table data-src="0-${TABLE.length - 1}">\n${TABLE_HTML}`);
   });
 
   test("the legacy table-style: bordered sets the border", () => {
@@ -85,7 +87,7 @@ describe("table directives", () => {
   });
 
   test("empty cells hold a non-breaking space", () => {
-    assert.match(render("| a | b |\n|---|---|\n| 1 |   |\n"), /<td>1<\/td>\n<td> <\/td>/);
+    assert.match(renderPlain("| a | b |\n|---|---|\n| 1 |   |\n"), /<td>1<\/td>\n<td> <\/td>/);
   });
 
   test("a directive written in a fenced code block stays text", () => {

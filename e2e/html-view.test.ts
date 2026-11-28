@@ -488,6 +488,104 @@ describe("editing in the HTML view", () => {
   });
 });
 
+describe("editing a table cell in the HTML view", () => {
+  const ALIGNED = "| A   | B   |\n| --- | --- |\n| one | two |\n| x   | y   |\n";
+  const LOOSE = "| A | B |\n|:-:| --- |\n| one | two |\n";
+  const cell = (view: ReturnType<typeof regionOf>, text: string) => view.locator("td, th").filter({ hasText: new RegExp(`^${text}$`) });
+
+  async function editCell(page: Opened["page"], view: ReturnType<typeof regionOf>, text: string) {
+    await cell(view, text).dblclick();
+    await page.locator("[contenteditable]").waitFor();
+    await page.keyboard.press("End");
+  }
+
+  test("a cell is edited in place and the aligned table is realigned on disk", async () => {
+    const { page, host, disk, view } = await openHtml({ "a.md": doc(`## S\n\n${ALIGNED}`) });
+    await editCell(page, view, "one");
+    await page.keyboard.type(" longer");
+    await page.keyboard.press("Enter");
+    await until(() => host.folders.read(disk, "a.md") === doc("## S\n\n| A          | B   |\n| ---------- | --- |\n| one longer | two |\n| x          | y   |\n"), "realigned on disk");
+    await cell(view, "one longer").waitFor();
+  });
+
+  test("a table that was not aligned: only that cell changes, and its alignment stays", async () => {
+    const { page, host, disk, view } = await openHtml({ "a.md": doc(`## S\n\n${LOOSE}`) });
+    await editCell(page, view, "one");
+    await page.keyboard.type("!");
+    await page.keyboard.press("Enter");
+    await until(() => host.folders.read(disk, "a.md") === doc(`## S\n\n${LOOSE.replace("one", "one!")}`), "only the cell on disk");
+    // The page is drawn again from the source: the column keeps its alignment (the template's CSS may restyle it).
+    assert.equal(await cell(view, "one!").getAttribute("align"), "center");
+  });
+
+  test("a | typed is written \\|", async () => {
+    const { page, host, disk, view } = await openHtml({ "a.md": doc(`## S\n\n${LOOSE}`) });
+    await editCell(page, view, "two");
+    await page.keyboard.type("|z");
+    await page.keyboard.press("Enter");
+    await until(() => host.folders.read(disk, "a.md") === doc(`## S\n\n${LOOSE.replace("two", "two\\|z")}`), "escaped pipe on disk");
+  });
+
+  test("Shift+Enter writes a <br> and the row stays one line", async () => {
+    const { page, host, disk, view } = await openHtml({ "a.md": doc(`## S\n\n${LOOSE}`) });
+    await editCell(page, view, "two");
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.type("more");
+    await page.keyboard.press("Enter");
+    await until(() => host.folders.read(disk, "a.md") === doc(`## S\n\n${LOOSE.replace("two", "two<br>more")}`), "br on disk");
+  });
+
+  test("Escape writes nothing", async () => {
+    const text = doc(`## S\n\n${LOOSE}`);
+    const { page, host, disk, view } = await openHtml({ "a.md": text });
+    await editCell(page, view, "one");
+    await page.keyboard.type("zzz");
+    await page.keyboard.press("Escape");
+    await cell(view, "one").waitFor();
+    assert.equal(await view.locator("[contenteditable]").count(), 0);
+    assert.equal(host.folders.read(disk, "a.md"), text);
+  });
+
+  test("an empty cell is filled without the filler space in the Markdown", async () => {
+    const { page, host, disk, view } = await openHtml({ "a.md": doc("## S\n\n| A | B |\n| --- | --- |\n| |  two |\n") });
+    await view.locator("tbody td").first().dblclick();
+    await page.locator("[contenteditable]").waitFor();
+    await page.keyboard.type("abc");
+    await page.keyboard.press("Enter");
+    await until(() => host.folders.read(disk, "a.md") === doc("## S\n\n| A | B |\n| --- | --- |\n| abc |  two |\n"), "filled on disk");
+  });
+
+  test("a cell that does not read back as its source opens the whole table's field", async () => {
+    const text = doc("## S\n\n| A | B |\n| --- | --- |\n| \\*x\\* | y |\n");
+    const { page, host, disk, view } = await openHtml({ "a.md": text });
+    await view.locator("tbody td").first().dblclick();
+    const field = view.getByRole("textbox", { name: "Markdown of this block" });
+    assert.equal(await field.inputValue(), "| A | B |\n| --- | --- |\n| \\*x\\* | y |");
+    await page.keyboard.press("Escape");
+    assert.equal(host.folders.read(disk, "a.md"), text);
+  });
+
+  test("the table's frame opens the whole table's field", async () => {
+    const { view } = await openHtml({ "a.md": doc(`## S\n\n${ALIGNED}`) });
+    const box = (await view.locator("table").boundingBox())!;
+    await view.locator("table").dblclick({ position: { x: box.width - 1, y: box.height - 1 } });
+    await view.getByRole("textbox", { name: "Markdown of this block" }).waitFor();
+  });
+
+  test("the check-box column is not edited, the other cells are", async () => {
+    const text = doc("## S\n\n<!-- table-checkboxes -->\n|     | Task  |\n| --- | ----- |\n| [x] | Spec  |\n");
+    const { page, host, disk, view } = await openHtml({ "a.md": text });
+    await view.locator("td.ld-check-cell").dblclick({ position: { x: 2, y: 2 } });
+    assert.equal(await view.locator("[contenteditable], textarea").count(), 0);
+    await page.getByRole("dialog").count();
+    assert.equal(host.folders.read(disk, "a.md"), text);
+    await editCell(page, view, "Spec");
+    await page.keyboard.type("s");
+    await page.keyboard.press("Enter");
+    await until(() => host.folders.read(disk, "a.md") === text.replace("Spec  ", "Specs "), "task cell on disk");
+  });
+});
+
 describe("right-click in the HTML view", () => {
   const BODY = "Lead one.\n\n## First\n\nAlpha.\n\n### Sub\n\nIn sub.\n\n## Second\n\nTail.\n";
   const sectionEditor = (page: Opened["page"]) => page.getByRole("dialog", { name: "Edit section" });

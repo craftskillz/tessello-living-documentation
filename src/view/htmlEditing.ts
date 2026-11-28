@@ -21,13 +21,17 @@ const SOURCE_FIELD_STYLE = [
   "background: #fff", "color: #111827", "font: .9rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
 ].join("; ");
 
-export interface EditableBlock {
+interface BlockBase {
   block: HTMLElement;
   /** The block's `data-src` range in the Document's text. */
   range: TextRange;
-  /** In the page for a paragraph or heading, as Markdown in a field for what has no plain text form. */
-  mode: "inline" | "source";
 }
+
+/** In the page for a paragraph or heading, as Markdown in a field for what has no plain text form, or one table cell in place. */
+export type EditableBlock =
+  | (BlockBase & { mode: "inline" | "source" })
+  /** `table` is the cell's table with its range: its lines are the field's fallback. */
+  | (BlockBase & { mode: "cell"; table: { element: HTMLElement; range: TextRange } });
 
 /** What `commit` answers: "saved" closes the edit (the page is drawn again), "unchanged" restores the block, the others leave the edit open. */
 export type CommitResult = "saved" | "unchanged" | "stay";
@@ -67,6 +71,16 @@ export function topLevelBlock(target: EventTarget | null): HTMLElement | null {
 export function editableBlockAt(target: EventTarget | null): EditableBlock | null {
   const block = topLevelBlock(target);
   if (!block) return null;
+  if (block.localName === "table") {
+    const cell = (target as Element).closest<HTMLElement>("td, th");
+    const table = rangeOf(block);
+    // The check-box column is ticked, not edited; the frame (no cell) keeps the whole table's field.
+    if (cell && block.contains(cell)) {
+      if (cell.matches(".ld-check-cell")) return null;
+      const range = rangeOf(cell);
+      return range && table ? { block: cell, range, mode: "cell", table: { element: block, range: table } } : null;
+    }
+  }
   const mode = INLINE_BLOCKS.has(block.localName) ? "inline" : SOURCE_BLOCKS.has(block.localName) ? "source" : null;
   const range = rangeOf(block);
   return mode && range ? { block, range, mode } : null;
@@ -167,7 +181,10 @@ export function startInlineEdit(block: HTMLElement, handlers: InlineHandlers): v
     onShiftEnter: (event) => {
       event.preventDefault();
       // A Markdown heading holds one line; without soft breaks, a hard break needs its two spaces to show.
-      if (block.localName === "p") {
+      if (block.localName === "td" || block.localName === "th") {
+        // A table row stays one line: the break reads back as <br>.
+        document.execCommand("insertLineBreak");
+      } else if (block.localName === "p") {
         if (!handlers.softBreaks) document.execCommand("insertText", false, "  ");
         document.execCommand("insertLineBreak");
       }
