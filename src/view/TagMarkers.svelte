@@ -11,6 +11,7 @@
     article,
     fail,
     base,
+    editing,
     locate,
     names,
     loadUsed,
@@ -21,6 +22,8 @@
     fail: (message: string) => void;
     /** The text the article shows; null: markers cannot be edited here (a Folder manifest, a Kanban board, an editing session). */
     base: () => DocumentText | null;
+    /** An edit in place is open: Shift + right-click does nothing. */
+    editing: () => boolean;
     /** Where a click lands: `block` is the data-src range of the innermost block, `offset` the visible characters before it. */
     locate: (block: TextRange, offset: number) => { at: number } | { refused: true } | null;
     /** The Tag names of the Project settings. */
@@ -77,7 +80,7 @@
   }
 
   function contextmenu(event: MouseEvent) {
-    if (!event.shiftKey || !article) return;
+    if (!event.shiftKey || !article || editing()) return;
     const target = event.target as Element;
     if (target.closest("img")) return;
     const text = base();

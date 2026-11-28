@@ -82,7 +82,7 @@ export function renderDocument(
   model: DocumentModel,
   path: string,
   labels: Partial<RenderLabels>,
-  options: { frontmatter?: boolean; softBreaks: boolean; board?: boolean },
+  options: { frontmatter?: boolean; softBreaks: boolean; board?: boolean; sourceTargets?: boolean },
 ): string {
   const tree = renderDocumentTree(model, path, labels, options);
   return unified().use(rehypeStringify, { allowDangerousHtml: true }).stringify(tree);

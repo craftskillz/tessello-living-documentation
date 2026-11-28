@@ -1,6 +1,7 @@
-// Editing in the HTML page (spec html-generation rules 8-9), the DOM part: which block of the page is under the
-// pointer, the in-place edit of a paragraph or heading, the Markdown field for the other blocks. The page lives in a
-// shadow root: the selection comes from it. What is written, and where, is decided by the caller (`htmlEdits.ts`).
+// Editing in the HTML page and in the reading view (spec html-generation rules 8-9), the DOM part: which block is
+// under the pointer, the in-place edit of a paragraph or heading, the Markdown field for the other blocks. The HTML
+// page lives in a shadow root: the selection comes from it. What is written, and where, is decided by the caller
+// (`htmlEdits.ts`, `blockEditing.ts`). Only the containers of the blocks differ between the views.
 
 import type { TextRange } from "../lib/edits.ts";
 
@@ -11,16 +12,23 @@ const SOURCE_BLOCKS = new Set(["pre", "ul", "ol", "blockquote", "table"]);
 // Their lines mean something only as written: wrapping would hide their shape.
 const UNWRAPPED_SOURCE_BLOCKS = new Set(["pre", "table"]);
 // One Markdown element each: their content is not text to type into.
-const ATOMIC_ELEMENTS = "img, mark, sup";
+const ATOMIC_ELEMENTS = "img, mark:not(.ld-annotation), sup";
 const HEADING_MARKER = /^#+ *$/;
 const NO_BREAK_SPACE = " ";
 const SOURCE_INDENT = "  ";
-// Fixed colours: the field sits in the template's page (a shadow root with its own light colours), not under the View's theme variables.
-const SOURCE_FIELD_STYLE = [
+const SOURCE_FIELD_LAYOUT = [
   "display: block", "box-sizing: border-box", "width: 100%", "margin: 1rem 0", "padding: .75rem",
-  "border: 2px solid #2563eb", "border-radius: 6px", "outline: none", "resize: none", "overflow-y: hidden",
-  "background: #fff", "color: #111827", "font: .9rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-].join("; ");
+  "border-radius: 6px", "outline: none", "resize: none", "overflow-y: hidden",
+  "font: .9rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+];
+/** The HTML page: fixed light colours, the field sits in the template's page (a shadow root), not under the View's theme. */
+const SOURCE_FIELD_COLOURS = {
+  page: ["border: 2px solid #2563eb", "background: #fff", "color: #111827"],
+  /** The reading view: the View's theme variables, light or dark. */
+  view: ["border: 2px solid var(--accent)", "background: var(--panel)", "color: var(--ink)"],
+};
+/** Where the field is drawn: the template's page, or the View itself. */
+export type EditTheme = keyof typeof SOURCE_FIELD_COLOURS;
 
 interface BlockBase {
   block: HTMLElement;
@@ -70,21 +78,21 @@ export function rangesFrom(root: Element, element: Element): TextRange[] {
 }
 
 /**
- * The block of the page holding `target`: the child of the lead, of a section, of a Card block's body or of a column of a
- * column layout, the innermost one when they nest; a table's wrapper stands for the table. A Card block's title and the
- * frames themselves come back as their `div`, which is no block to edit.
+ * The block holding `target`: the child of one of the `containers` (a selector: the lead, a section, a Card block's body,
+ * a column of a column layout, the article), the innermost one when they nest; a table's wrapper stands for the table.
+ * A Card block's title and the frames themselves come back as their `div`, which is no block to edit.
  */
-export function blockAt(target: EventTarget | null): HTMLElement | null {
+export function blockAt(target: EventTarget | null, containers: string): HTMLElement | null {
   let node = target as Element | null;
   if (node?.nodeType !== ELEMENT_NODE) return null;
-  while (node && !(node.parentElement?.matches(".ld-lead, section.ld-section, .ld-card-body, .ld-column") ?? false)) node = node.parentElement;
+  while (node && !(node.parentElement?.matches(containers) ?? false)) node = node.parentElement;
   if (!node) return null;
   if (node.matches("div.overflow-x-auto")) return node.querySelector<HTMLElement>(":scope > table");
   return node as HTMLElement;
 }
 
-export function editableBlockAt(target: EventTarget | null): EditableBlock | null {
-  const block = blockAt(target);
+export function editableBlockAt(target: EventTarget | null, containers: string): EditableBlock | null {
+  const block = blockAt(target, containers);
   if (!block) return null;
   if (block.localName === "table") {
     const cell = (target as Element).closest<HTMLElement>("td, th");
@@ -243,14 +251,14 @@ export function startInlineEdit(block: HTMLElement, handlers: InlineHandlers): v
 }
 
 /** Shows the block's own lines in a field in its place: nothing is converted, so nothing can differ. */
-export function startSourceEdit(block: HTMLElement, source: string, label: string, handlers: EditHandlers): void {
+export function startSourceEdit(block: HTMLElement, source: string, label: string, handlers: EditHandlers, theme: EditTheme = "page"): void {
   const field = document.createElement("textarea");
   // A field reads its line endings as \n whatever the file uses.
   const baseline = source.replace(/\r\n/g, "\n").trimEnd();
   field.value = source;
   field.spellcheck = false;
   field.setAttribute("aria-label", label);
-  field.style.cssText = SOURCE_FIELD_STYLE;
+  field.style.cssText = [...SOURCE_FIELD_LAYOUT, ...SOURCE_FIELD_COLOURS[theme]].join("; ");
   if (UNWRAPPED_SOURCE_BLOCKS.has(block.localName)) field.wrap = "off";
 
   function fit() {

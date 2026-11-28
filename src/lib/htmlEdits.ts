@@ -66,7 +66,12 @@ function elementMarkdown(element: BlockNode, options: BlockMarkdownOptions): str
   if (name === "font" || (name === "span" && classes(element).length === 0)) return childrenMarkdown(element, options);
   if (name === "br") return options.cell ? "<br>" : options.softBreaks ? "\n" : HARD_BREAK;
   if (name === "sup") return footnoteMarkdown(element);
-  if (name === "mark") return classes(element).includes("ld-tag-marker") ? attribute("title") : null;
+  if (name === "mark") {
+    const marked = classes(element);
+    // An annotation highlight is drawn over the text, not part of it.
+    if (marked.includes("ld-annotation")) return childrenMarkdown(element, options);
+    return marked.includes("ld-tag-marker") ? attribute("title") : null;
+  }
   if (name === "img") {
     const written = attribute("data-md");
     return written === null ? null : `![${attribute("alt") ?? ""}]${target(written, attribute("title"))}`;

@@ -105,6 +105,14 @@ describe("blockToMarkdown reads back what the renderer produces", () => {
     assert.equal(blockToMarkdown(wrap({ type: "element", tagName: "p", children: [span, font] }), { softBreaks: false }), "inside");
   });
 
+  test("an annotation highlight is transparent: its text reads back as written", () => {
+    const mark = { type: "element", tagName: "mark", properties: { className: ["ld-annotation"] }, children: [{ type: "text", value: "mid" }] };
+    const other = { type: "element", tagName: "mark", children: [{ type: "text", value: "x" }] };
+    const text = (value: string) => ({ type: "text", value });
+    assert.equal(blockToMarkdown(wrap({ type: "element", tagName: "p", children: [text("a "), mark, text(" z")] }), { softBreaks: false }), "a mid z");
+    assert.equal(blockToMarkdown(wrap({ type: "element", tagName: "p", children: [other] }), { softBreaks: false }), null);
+  });
+
   test("escaped text reads back as written in the page, which does not match the source: the caller falls back", () => {
     const source = "Prix \\*barré\\* ici.";
     const markdown = readBack(source);

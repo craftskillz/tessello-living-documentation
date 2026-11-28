@@ -5,7 +5,6 @@
   import type { Snippet } from "svelte";
   import type { DocumentModel } from "../lib/document.ts";
   import type { TextEdit, TextRange } from "../lib/edits.ts";
-  import { blockEdit, blockLines, blockToMarkdown, cellEdit, cellToMarkdown, sameIgnoringWhitespace } from "../lib/htmlEdits.ts";
   import { htmlSectionAt } from "../lib/sections.ts";
   import { FORM_ON_RIGHT_CLICK } from "../lib/snippets.ts";
   import { snippetAt, type SnippetBlock } from "../lib/snippetBlocks.ts";
@@ -16,7 +15,8 @@
   import { htmlTemplateOf } from "../lib/htmlTemplates.ts";
   import { loadImages, mimeOf } from "../lib/images.ts";
   import { t } from "../lib/i18n.ts";
-  import { editableBlockAt, hasSelectedText, rangesFrom, selectionOf, startInlineEdit, startSourceEdit, type CommitResult } from "./htmlEditing.ts";
+  import { createBlockEditor } from "./blockEditing.ts";
+  import { hasSelectedText, rangesFrom, selectionOf } from "./inlineEditing.ts";
   import { drawDiagrams } from "./mermaid.ts";
   import { createTableTicks } from "./tableTicks.ts";
   import ReadAloud from "./ReadAloud.svelte";
@@ -163,7 +163,7 @@
       onsnippet(base, block);
     };
     const dblclick = (event: MouseEvent) => {
-      if (!editOpen) edit(event.target, base, root);
+      if (!editOpen) editor.edit(event.target, base);
     };
     element.addEventListener("click", click);
     element.addEventListener("keydown", key);
@@ -189,66 +189,17 @@
     ticks.tick(event, box, tickable && !editOpen, (range) => ontick(base, range))?.catch(() => {});
   }
 
-  const closed = () => {
-    editOpen = false;
-    status = null;
-  };
-
-  /** Writes `change` (null: nothing to write); what the edit does next depends on the answer. */
-  async function write(base: DocumentText, change: TextEdit | null): Promise<CommitResult> {
-    if (!change) return "unchanged";
-    const result = await onedit(base, change);
-    status = result === "conflict" ? t("htmlConflict") : null;
-    return result === "saved" ? "saved" : "stay";
-  }
-
-  const commit = (base: DocumentText, range: TextRange, markdown: string) => write(base, blockEdit(base.text, range, markdown));
-
-  /** The double click: a paragraph or heading in place, the other blocks as Markdown in a field. */
-  function edit(target: EventTarget | null, base: DocumentText, root: ShadowRoot) {
-    const found = editableBlockAt(target);
-    if (!found) return;
-    if (found.mode === "cell") {
-      editCell(found.block, found.range, found.table, base);
-      return;
-    }
-    const { block, range, mode } = found;
-    const lines = blockLines(base.text, range);
-    const handlers = { onCommit: (markdown: string) => commit(base, range, markdown), onClose: closed };
-    if (mode === "source") {
-      editOpen = true;
-      startSourceEdit(block, base.text.slice(lines.from, lines.to), t("htmlSourceLabel"), handlers);
-      return;
-    }
-    const read = () => blockToMarkdown(block, { softBreaks });
-    const markdown = read();
-    if (markdown === null || !sameIgnoringWhitespace(markdown, base.text.slice(lines.from, lines.to))) {
-      // What the page shows is not what the source says (an escape, an entity): only the section editor is safe.
-      const section = htmlSectionAt(base.text, range.from);
-      if (section) onsection(section);
-      return;
-    }
-    editOpen = true;
-    startInlineEdit(block, { ...handlers, read, softBreaks, onUnconvertible: () => (status = t("htmlUnconvertible")) });
-  }
-
-  /** A cell in place; one that does not read back as its source opens the whole table's field, the safe way. */
-  function editCell(cell: HTMLElement, range: TextRange, table: { element: HTMLElement; range: TextRange }, base: DocumentText) {
-    const markdown = cellToMarkdown(cell);
-    editOpen = true;
-    if (markdown !== null && sameIgnoringWhitespace(markdown, base.text.slice(range.from, range.to))) {
-      startInlineEdit(cell, {
-        onCommit: (typed) => write(base, cellEdit(base.text, table.range, range, typed)),
-        onClose: closed,
-        read: () => cellToMarkdown(cell),
-        softBreaks,
-        onUnconvertible: () => (status = t("htmlUnconvertible")),
-      });
-      return;
-    }
-    const lines = blockLines(base.text, table.range);
-    startSourceEdit(table.element, base.text.slice(lines.from, lines.to), t("htmlSourceLabel"), { onCommit: (typed) => commit(base, table.range, typed), onClose: closed });
-  }
+  // Editing in place is the same in the reading view: `blockEditing.ts`. The page's blocks are in the lead and the sections.
+  const editor = createBlockEditor({
+    containers: ".ld-lead, section.ld-section, .ld-card-body, .ld-column",
+    theme: "page",
+    softBreaks: () => softBreaks,
+    write: (base, change) => onedit(base, change),
+    sectionAt: htmlSectionAt,
+    onsection: (range) => onsection(range),
+    onstatus: (message) => (status = message),
+    onopen: (open) => (editOpen = open),
+  });
 
   function activate(event: Event, element: HTMLElement) {
     const link = (event.target as Element).closest<HTMLElement>("[data-doc], [data-file], [data-anchor]");

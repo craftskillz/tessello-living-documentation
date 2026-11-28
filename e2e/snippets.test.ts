@@ -333,7 +333,7 @@ describe("block actions in the reading view", () => {
     assert.equal(page.url(), address);
   });
 
-  test("a table inside a quote edits as a table and stays in the quote; a double-click on a cell focuses it", async () => {
+  test("a table inside a quote edits as a table and stays in the quote; the right-click menu on a cell opens its form", async () => {
     const { page, host, disk } = await withProject({ "a.md": "# A\n\n> | a | b |\n> | - | - |\n> | 1 | 2 |\n" });
     const address = page.url();
     await page.getByRole("cell", { name: "1", exact: true }).click({ button: "right" });
@@ -347,10 +347,9 @@ describe("block actions in the reading view", () => {
     }, "the table still in the quote");
     await edit(page).waitFor({ state: "detached" });
 
-    await page.getByRole("cell", { name: "2", exact: true }).dblclick();
-    const dialog = edit(page);
-    await dialog.waitFor();
-    await until(() => dialog.getByRole("textbox", { name: "Row 2, column 2" }).evaluate((each) => each === document.activeElement), "the cell focused");
+    await page.getByRole("cell", { name: "2", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Edit table" }).click();
+    await edit(page).waitFor();
     assert.equal(page.url(), address);
   });
 

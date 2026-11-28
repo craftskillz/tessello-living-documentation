@@ -1,13 +1,14 @@
 <script lang="ts">
   // What the User does with the article: Shift or Cmd + click enlarges an image in a modal dialog; a right-click opens a
-  // small menu: edit, delete or insert a snippet, copy an image or a table, edit the section. A double-click on a table cell
-  // edits the table with that cell focused. Shift + right-click on text belongs to the Tag markers; elsewhere the browser's own menu stays.
+  // small menu: edit, delete or insert a snippet, copy an image or a table, edit the section (a table's form opens from it:
+  // a double-click edits in place, see blockEditing.ts). Shift + right-click on text belongs to the Tag markers; elsewhere the
+  // browser's own menu stays. Nothing here while an edit in place is open.
   import type { TextRange } from "../lib/edits.ts";
   import { t, type MessageKey } from "../lib/i18n.ts";
   import type { DocumentText } from "../lib/project.ts";
   import { snippetAt, type SnippetBlock } from "../lib/snippetBlocks.ts";
   import { copyImage, copyTable } from "./copy.ts";
-  import { rangesFrom } from "./htmlEditing.ts";
+  import { rangesFrom } from "./inlineEditing.ts";
 
   let {
     article,
@@ -16,6 +17,7 @@
     sectionAt,
     onsection,
     base,
+    editing,
     onedit,
     oninsert,
     ondelete,
@@ -28,6 +30,8 @@
     onsection: (range: TextRange) => void;
     /** The text the article shows; null: the snippets cannot be edited here (a Folder manifest, a Kanban board, an editing session). */
     base: () => DocumentText | null;
+    /** An edit in place is open: the image enlarge and the menu do nothing. */
+    editing: () => boolean;
     onedit: (base: DocumentText, block: SnippetBlock, cell?: { row: number; column: number }) => void;
     /** Insert after the block at `after`; null: at the end of the Document. */
     oninsert: (base: DocumentText, after: TextRange | null) => void;
@@ -55,12 +59,13 @@
     const root = article;
     const click = (event: MouseEvent) => {
       const image = (event.target as Element).closest("img");
-      if (!image || !(event.shiftKey || event.metaKey) || !image.src) return;
+      if (editing() || !image || !(event.shiftKey || event.metaKey) || !image.src) return;
       event.preventDefault();
       event.stopPropagation();
       enlarged = { src: image.src, alt: image.alt };
     };
     const contextmenu = (event: MouseEvent) => {
+      if (editing()) return;
       const element = event.target as Element;
       // Shift + right-click on text is the Tag markers' (TagMarkers.svelte); an image keeps its copy menu.
       if (event.shiftKey && !element.closest("img")) return;
@@ -77,24 +82,12 @@
       event.preventDefault();
       menu = { x: event.clientX, y: event.clientY, target, section, base: text, block, insert };
     };
-    const doubleClick = (event: MouseEvent) => {
-      const cell = (event.target as Element).closest("td, th");
-      const table = cell?.closest("table");
-      const text = base();
-      // A table's check box is ticked by each click, never opened in the form.
-      if (!cell || !table || !text || event.shiftKey || (event.target as Element).closest("input[data-table-check]")) return;
-      const block = snippetAt(text.text, rangesFrom(root, table));
-      if (block?.kind !== "table") return;
-      event.preventDefault();
-      menu = null;
-      onedit(text, block, { row: (cell.parentElement as HTMLTableRowElement).rowIndex, column: (cell as HTMLTableCellElement).cellIndex });
-    };
     // The empty space under the last block: the page around the article, below its end.
     const space = root.closest("main");
     const below = (event: MouseEvent) => {
       const element = event.target as Element;
       const blank = element === space || element === root || element === root.parentElement || element === root.parentElement?.parentElement;
-      if (event.defaultPrevented || event.shiftKey || !blank) return;
+      if (editing() || event.defaultPrevented || event.shiftKey || !blank) return;
       const last = root.lastElementChild;
       if (last && event.clientY <= last.getBoundingClientRect().bottom) return;
       const text = base();
@@ -104,12 +97,10 @@
     };
     root.addEventListener("click", click, true);
     root.addEventListener("contextmenu", contextmenu);
-    root.addEventListener("dblclick", doubleClick);
     space?.addEventListener("contextmenu", below);
     return () => {
       root.removeEventListener("click", click, true);
       root.removeEventListener("contextmenu", contextmenu);
-      root.removeEventListener("dblclick", doubleClick);
       space?.removeEventListener("contextmenu", below);
       menu = null;
     };

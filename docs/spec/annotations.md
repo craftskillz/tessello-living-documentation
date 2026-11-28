@@ -15,7 +15,7 @@ Atlas page: `features/annotations.md` (business rules R1–R19). Atlas answers: 
 ## Marker and screens
 
 5. Marker cycles Normal → Active → Hidden. Normal and Hidden are remembered in the Module's storage; Active returns to Normal on reload.
-6. Shown and creatable only in the reading view of an ordinary Document: not the section preview, the Folder manifest or Kanban boards. Not the HTML view either (HTML generation rule 12).
+6. Shown and creatable only in the reading view of an ordinary Document: not the section preview, the Folder manifest or Kanban boards. Not the HTML view either (HTML generation rule 12). With the Marker active, a selection made with the mouse (a drag, a triple-click) opens the creation popup; the selection of a double-click does not, since a double-click edits in place ([reading and editing](documents-reading-and-editing.md) rule 18): a single word is annotated by dragging over it.
 7. A blank note keeps **Save** disabled.
 8. The reading popup offers **✎ Edit** (text area, Save / Cancel; the creation date is kept and `updated` is added) and **🗑 Delete** (confirmation).
 9. Column buttons show the popup on hover and scroll to the annotation on click only.

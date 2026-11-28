@@ -6,6 +6,7 @@
   import { sideBySide } from "../lib/diff.ts";
   import { formatMarkdown } from "../lib/format.ts";
   import { applyEdits, type TextEdit, type TextRange } from "../lib/edits.ts";
+  import { createBlockEditor } from "./blockEditing.ts";
   import { replaceSection, sectionAt } from "../lib/sections.ts";
   import { parseDocument, setField, setType } from "../lib/document.ts";
   import { htmlTemplateOf, type HtmlTemplateId } from "../lib/htmlTemplates.ts";
@@ -169,8 +170,20 @@
     compareSource: t("compareSource"),
     compareRender: t("compareRender"),
   });
-  const renderOptions = $derived({ frontmatter: readOnly, softBreaks: settings.softBreaks, board: boardBlock !== null });
-  const html = $derived(model ? renderDocument(model, path!, renderLabels, renderOptions) : "");
+  const renderOptions = $derived({ frontmatter: readOnly, softBreaks: settings.softBreaks, board: boardBlock !== null, sourceTargets: true });
+  const renderedHtml = $derived(model ? renderDocument(model, path!, renderLabels, renderOptions) : "");
+  // What the article shows, and the text it was drawn from. It is not drawn again while an edit in place is open: an
+  // agent's change waits for the edit to close, and the edit is applied to the text it was made on.
+  let html = $state("");
+  let drawnBase = $state.raw<DocumentText | null>(null);
+  let editOpen = $state(false);
+  $effect.pre(() => {
+    const next = renderedHtml;
+    const base = current ?? null;
+    if (editOpen) return;
+    html = next;
+    drawnBase = base;
+  });
   /** The Kanban block that makes the open Document a board (the same rule as its rendering); null: a plain Document. */
   const boardBlock = $derived(model && !readOnly ? kanbanBlockOf(model) : null);
   /** The board of the open Document: its columns and cards; null until loaded. */
@@ -858,7 +871,9 @@
   /** Links of the article carry data attributes, never an address: the View is an about:srcdoc page. */
   function activate(event: Event) {
     const box = (event.target as Element).closest<HTMLInputElement>("input[data-table-check]");
+    // An open edit cancels the click on a box (the helper), and follows no link.
     if (box) return checkBox(event, box);
+    if (editOpen) return;
     const link = (event.target as Element).closest<HTMLElement>("[data-doc], [data-file], [data-anchor]");
     if (!link) return;
     const { doc, file, anchor } = link.dataset;
@@ -871,7 +886,7 @@
   const ticks = createTableTicks();
   function checkBox(event: Event, box: HTMLInputElement) {
     const table = box.closest("table");
-    const done = ticks.tick(event, box, blockActionsOn, (range) => tickWrite((asked, file) => toggleCheck(asked, file, current!, range)));
+    const done = ticks.tick(event, box, blockActionsOn && !editOpen, (range) => tickWrite((asked, file) => toggleCheck(asked, file, current!, range)));
     if (!done) return;
     keepInPlace(table);
     // The failure is reported by writeMarker; the helper has put the box back.
@@ -887,12 +902,11 @@
    * Keeps `element` at its place on screen while the Document is drawn again after a write: Images read again and
    * diagrams drawn again change the height above it. Stops after a while, or as soon as the User scrolls.
    */
-  function keepInPlace(element: Element | null) {
+  function keepInPlace(element: Element | null, top = element?.getBoundingClientRect().top ?? 0) {
     const scroller = article?.closest("main");
     if (!element || !article || !scroller) return;
     const tables = () => [...article!.querySelectorAll(element.tagName)];
     const index = tables().indexOf(element);
-    const top = element.getBoundingClientRect().top;
     const adjust = () => {
       const now = tables()[index];
       if (now) scroller.scrollTop += now.getBoundingClientRect().top - top;
@@ -1393,6 +1407,31 @@
       report(t("saveFailed"), reason);
       return "failed";
     }
+  }
+
+  // A double-click on a block of the reading edits it in place, as in the HTML view (blockEditing.ts).
+  // The edited block and where it was on screen when the edit opened: a field hides it while it is open.
+  let editedBlock: { element: Element | null; top: number } = { element: null, top: 0 };
+  const editor = createBlockEditor({
+    containers: "article.document, .ld-card-body, .ld-column",
+    theme: "view",
+    softBreaks: () => settings.softBreaks,
+    write: saveHtmlEdit,
+    sectionAt: (text, offset) => sectionAt(text, offset),
+    onsection: (range) => startSection(range),
+    onstatus: (message) => {
+      if (message) report(message);
+    },
+    onopen: (open, block) => {
+      editOpen = open;
+      // Measured while still on screen (a field hides it); drawn again there after the save.
+      if (open) editedBlock = { element: block, top: block?.getBoundingClientRect().top ?? 0 };
+      else keepInPlace(editedBlock.element, editedBlock.top);
+    },
+  });
+  function editInPlace(event: MouseEvent) {
+    if (!blockActionsOn || editOpen || !drawnBase) return;
+    editor.edit(event.target, drawnBase);
   }
 
   function startSection(range: TextRange) {
@@ -2464,7 +2503,7 @@
               />
             {/if}
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-            <article class="document" class:ld-show-source-lines={display.lines} bind:this={article} onclick={activate} onkeydown={activateKey}>
+            <article class="document" class:ld-show-source-lines={display.lines} bind:this={article} onclick={activate} onkeydown={activateKey} ondblclick={editInPlace}>
               {#if !hasHeading}<h1>{model.title}</h1>{/if}
               {@html html}
             </article>
@@ -2488,6 +2527,7 @@
             sectionAt={(offset) => (readOnly || boardBlock || session || !current ? null : sectionAt(current.text, offset))}
             onsection={startSection}
             base={() => (blockActionsOn ? current : null)}
+            editing={() => editOpen}
             onedit={editBlock}
             oninsert={insertBlock}
             ondelete={(base, block) => void deleteBlockFromMenu(base, block)}
@@ -2496,6 +2536,7 @@
             {article}
             fail={report}
             base={() => (blockActionsOn ? current : null)}
+            editing={() => editOpen}
             locate={(block, offset) => (model && path ? locateClick(renderDocumentTree(model, path, renderLabels, renderOptions), block, offset) : null)}
             names={settings.tagNames}
             loadUsed={() => usedMarkerNames(project!, tree, settings.softBreaks)}
@@ -2508,6 +2549,7 @@
               {html}
               path={path!}
               {marker}
+              editing={() => editOpen}
               {headerHeight}
               changeCount={annotationsChanged}
               read={() => readAnnotations(project!, path!)}
@@ -3017,6 +3059,12 @@
     z-index: 5;
     padding: 1rem 0 0.5rem;
     background: var(--bg);
+  }
+  /* A block edited in place (blockEditing.ts): outlined in the accent colour, light or dark. */
+  main :global(article.document [contenteditable]) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 2px;
   }
   main :global(.document [id]) {
     scroll-margin-top: calc(var(--header-height, 0px) + 0.5rem);

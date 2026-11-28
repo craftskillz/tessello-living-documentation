@@ -15,6 +15,7 @@
     path,
     marker,
     headerHeight,
+    editing,
     changeCount,
     read,
     add,
@@ -31,6 +32,8 @@
     marker: MarkerState;
     /** The sticky header's height: the column sits below it. */
     headerHeight: number;
+    /** An edit in place is open: a selection in its field is not an annotation. */
+    editing: () => boolean;
     /** Changes when the Document or the annotations file changed on disk: the list is read again. */
     changeCount: number;
     read: () => Promise<Annotation[]>;
@@ -310,6 +313,8 @@
     if (marker !== "active" || !article) return;
     const root = article;
     const released = (event: MouseEvent) => {
+      // The selection of a double-click is the edit's (docs/spec/annotations.md); a drag or a triple-click still annotates.
+      if (event.detail === 2 || editing()) return;
       if (event.target instanceof Node && creatingElement?.contains(event.target)) return;
       const selection = getSelection();
       if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
