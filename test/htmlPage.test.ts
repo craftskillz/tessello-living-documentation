@@ -215,6 +215,22 @@ describe("view mode", () => {
   });
 });
 
+describe("table check boxes", () => {
+  const TABLE = "## S\n\n<!-- table-checkboxes -->\n|     | Task |\n| --- | ---- |\n| [x] | Spec |\n| [ ] | Test |\n";
+
+  test("in the View's page the boxes can be clicked and carry the range of their cell", () => {
+    const html = build(TABLE).html;
+    assert.equal(html.match(/<input type="checkbox"[^>]* data-table-check="\d+-\d+"/g)?.length, 2);
+    assert.doesNotMatch(html, /disabled/);
+  });
+
+  test("in the standalone file the boxes are not clickable and carry no range", () => {
+    const html = build(TABLE, { standalone: { images: {}, diagrams: [] } }).html;
+    assert.equal(html.match(/<input type="checkbox"[^>]* disabled/g)?.length, 2);
+    assert.doesNotMatch(html, /data-table-check=/);
+  });
+});
+
 describe("standalone mode", () => {
   const standalone = (images: Record<string, string> = {}, diagrams: string[] = []): Standalone => ({ images, diagrams });
 

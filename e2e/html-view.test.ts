@@ -610,6 +610,71 @@ describe("editing a table cell in the HTML view", () => {
   });
 });
 
+describe("ticking a table's check boxes in the HTML view", () => {
+  const TABLE = "<!-- table-checkboxes -->\n|     | Task  |\n| --- | ----- |\n| [x] | Spec  |\n| [ ] | Tests |\n";
+  const rowOf = (view: ReturnType<typeof regionOf>, task: string) => view.locator("tr", { hasText: task });
+  const checked = (row: ReturnType<typeof regionOf>) => row.locator("input").evaluate((box) => (box as HTMLInputElement).checked);
+  const hatched = (row: ReturnType<typeof regionOf>) => row.evaluate((tr) => tr.classList.contains("ld-checked"));
+
+  test("a click ticks the box, hatches the row and writes it; a second click unticks it", async () => {
+    const text = doc(`## S\n\n${TABLE}`);
+    const { host, disk, view } = await openHtml({ "a.md": text });
+    const row = rowOf(view, "Tests");
+    assert.equal(await hatched(row), false);
+    await row.locator("input").click();
+    assert.equal(await hatched(row), true);
+    await until(() => host.folders.read(disk, "a.md") === text.replace("| [ ] | Tests", "| [x] | Tests"), "the tick on disk");
+    await until(async () => (await checked(row)) && (await hatched(row)), "the box ticked after the new drawing");
+    await row.locator("input").click();
+    await until(() => host.folders.read(disk, "a.md") === text, "back to [ ] on disk");
+    await until(async () => !(await checked(row)) && !(await hatched(row)), "the box unticked after the new drawing");
+  });
+
+  test("the page keeps its scroll position when it is drawn again after the tick", async () => {
+    const filler = Array.from({ length: 40 }, (_, i) => `Paragraph ${i}.\n`).join("\n");
+    const { host, disk, view } = await openHtml({ "a.md": doc(`## S\n\n${filler}\n${TABLE}\n${filler}`) });
+    const box = rowOf(view, "Tests").locator("input");
+    await box.scrollIntoViewIfNeeded();
+    const top = await box.evaluate((el) => el.getBoundingClientRect().top);
+    await box.click();
+    await until(() => host.folders.read(disk, "a.md")?.includes("| [x] | Tests") === true, "the tick on disk");
+    await until(async () => (await checked(rowOf(view, "Tests"))) === true, "the new drawing");
+    assert.ok(Math.abs((await box.evaluate((el) => el.getBoundingClientRect().top)) - top) < 2);
+  });
+
+  test("a double click on a box opens no edit, of the cell or of the table", async () => {
+    const text = doc(`## S\n\n${TABLE}`);
+    const { page, host, disk, view } = await openHtml({ "a.md": text });
+    await rowOf(view, "Tests").locator("input").dblclick();
+    assert.equal(await view.locator("[contenteditable], textarea").count(), 0);
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    await until(() => host.folders.read(disk, "a.md") === text, "ticked twice, back as it was");
+  });
+
+  test("a refused write puts the box and the row back and says so", async () => {
+    const text = doc(`## S\n\n${TABLE}`);
+    const { page, host, disk, view } = await openHtml({ "a.md": text });
+    const row = rowOf(view, "Tests");
+    // The file changes on disk before the page notices (it looks every 5 seconds): the saved text no longer has the box where the page thinks.
+    const agent = doc(`## S\n\nA new paragraph above.\n\n${TABLE}`);
+    host.folders.write(disk, "a.md", agent);
+    await row.locator("input").click();
+    await page.getByText("This passage changed on disk; try again.").waitFor();
+    assert.equal(await checked(row), false);
+    assert.equal(await hatched(row), false);
+    assert.equal(host.folders.read(disk, "a.md"), agent);
+  });
+
+  test("the downloaded file's boxes are not clickable", async () => {
+    const { page, view } = await openHtml({ "a.md": doc(`## S\n\n${TABLE}`) });
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download HTML" }).click()]);
+    const html = await readFile((await download.path())!, "utf8");
+    assert.equal(html.match(/<input type="checkbox"[^>]* disabled/g)?.length, 2);
+    assert.doesNotMatch(html, /data-table-check=/);
+    assert.equal(await view.locator("input[disabled]").count(), 0);
+  });
+});
+
 describe("editing inside Card blocks and column layouts in the HTML view", () => {
   const CARD = "<!-- card: Title -->\n\nCard text here.\n\n<!-- /card -->\n";
   const COLUMNS = "<!-- layout-columns -->\n<!-- col -->\nLeft side.\n<!-- col -->\n- a\n- b\n<!-- /layout-columns -->\n";

@@ -34,6 +34,7 @@
   import ProjectSwitcher from "./ProjectSwitcher.svelte";
   import { createLiveSearch, documentsIn, filterTree, searchProject, titleResults, type SearchResult } from "../lib/search.ts";
   import { renderDocument, renderDocumentTree, locateClick, kanbanBlockOf } from "../lib/render.ts";
+  import { createTableTicks } from "./tableTicks.ts";
   import { insertMarker, removeMarker, toggleCheck, usedMarkerNames } from "../lib/markerWrites.ts";
   import { type CardPlace, type ColumnEdit, type ColumnsFailure, createCard, InvalidColumns, loadBoard, moveCard, type Column, type Removal, saveColumns, TakenColumn } from "../lib/board.ts";
   import { columnFolder, type CardTexts } from "../lib/kanban.ts";
@@ -641,15 +642,17 @@
   }
 
   /** Writes a Tag marker edit to the open Document; the View then shows the text it saved. */
-  async function writeMarker(message: string, write: (project: Project, file: string) => Promise<DocumentText>) {
-    if (!project || !path) return;
+  async function writeMarker(message: string, write: (project: Project, file: string) => Promise<DocumentText>): Promise<boolean> {
+    if (!project || !path) return false;
     const asked = path;
     try {
       const saved = await write(project, asked);
       if (path === asked) current = saved;
+      return true;
     } catch (reason) {
       if (reason instanceof Refused) report(refusalMessage(reason.reason));
       else report(message, reason);
+      return false;
     }
   }
 
@@ -864,25 +867,20 @@
     else scrollTo(anchor!);
   }
 
-  /**
-   * A table's check box: shown ticked at once and written to the Document; a refused or failed write unticks it again.
-   * While a tick is being written the boxes do not change: the next one's range is only known on the saved text.
-   */
-  let tickSaving = false;
+  /** A table's check box: shown ticked at once and written to the Document; a refused or failed write unticks it again. */
+  const ticks = createTableTicks();
   function checkBox(event: Event, box: HTMLInputElement) {
-    if (!blockActionsOn || tickSaving) return event.preventDefault();
-    const [from, to] = box.dataset.tableCheck!.split("-").map(Number);
-    const show = () => box.closest("tr")?.classList.toggle("ld-checked", box.checked);
-    show();
-    tickSaving = true;
-    keepInPlace(box.closest("table"));
-    void writeMarker(t("checkFailed"), (asked, file) =>
-      toggleCheck(asked, file, current!, { from: from!, to: to! }).catch((reason) => {
-        box.checked = !box.checked;
-        show();
-        throw reason;
-      }),
-    ).finally(() => (tickSaving = false));
+    const table = box.closest("table");
+    const done = ticks.tick(event, box, blockActionsOn, (range) => tickWrite((asked, file) => toggleCheck(asked, file, current!, range)));
+    if (!done) return;
+    keepInPlace(table);
+    // The failure is reported by writeMarker; the helper has put the box back.
+    done.catch(() => {});
+  }
+
+  /** Writes a tick through writeMarker (which reports a refusal or failure); rejects when nothing was written. */
+  async function tickWrite(write: (project: Project, file: string) => Promise<DocumentText>) {
+    if (!(await writeMarker(t("checkFailed"), write))) throw new Error("tick not written");
   }
 
   /**
@@ -2366,6 +2364,8 @@
             tablePalette={settings.tablePalette}
             paused={session?.kind === "section"}
             onedit={saveHtmlEdit}
+            tickable={blockActionsOn}
+            ontick={(base, range) => tickWrite((asked, file) => toggleCheck(asked, file, base, range))}
             onsection={startSection}
             readBytes={(imagePath) => project!.readBytes(imagePath)}
             onback={() => (htmlOpen = false)}

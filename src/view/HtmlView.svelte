@@ -16,6 +16,7 @@
   import { t } from "../lib/i18n.ts";
   import { editableBlockAt, hasSelectedText, rangeOf, selectionOf, startInlineEdit, startSourceEdit, type CommitResult } from "./htmlEditing.ts";
   import { drawDiagrams } from "./mermaid.ts";
+  import { createTableTicks } from "./tableTicks.ts";
   import ReadAloud from "./ReadAloud.svelte";
   import type { TablePalette } from "../lib/tablePalette.ts";
   import type { ReadingPreferences } from "../lib/projects.ts";
@@ -34,6 +35,8 @@
     onfile,
     onfail,
     onedit,
+    tickable,
+    ontick,
     onsection,
     savelanguage,
     readingPreferences,
@@ -62,6 +65,10 @@
     onfail: (message: string, reason?: unknown) => void;
     /** Writes `edit` over `base` (the text the page was drawn from). A conflict or a failure leaves the file alone. */
     onedit: (base: DocumentText, edit: TextEdit) => Promise<"saved" | "conflict" | "failed">;
+    /** Table check boxes can be ticked (the Document can be written). */
+    tickable: boolean;
+    /** Ticks the table check box at `range` of `base` (the text the page was drawn from); rejects when refused or failed (already reported). */
+    ontick: (base: DocumentText, range: TextRange) => Promise<void>;
     /** Right-click, or a block that cannot be edited in place: the section editor on this range. */
     onsection: (range: TextRange) => void;
     /** Read aloud: writes `language: <code>` (version-checked); resolves to a translated failure, or null when written. */
@@ -123,6 +130,12 @@
     const stopImages = loadImages(element, readBytes, (imagePath) => t("imageNotFound", { path: imagePath }));
     const stopDiagrams = drawDiagrams(element, { dark: false, failed: (reason) => t("diagramFailed", { reason }) });
     const click = (event: Event) => {
+      const box = (event.target as Element).closest<HTMLInputElement>("input[data-table-check]");
+      if (box) {
+        // Nothing while an edit is open or the Document cannot be written; the helper cancels the click then.
+        tick(event, box, base);
+        return;
+      }
       if (!editOpen) activate(event, element);
     };
     const key = (event: KeyboardEvent) => {
@@ -164,6 +177,12 @@
       readRoot = undefined;
     };
   });
+
+  const ticks = createTableTicks();
+  /** A click on a table check box: ticked as in the reading view; a refused or failed write (reported by the View) puts it back. */
+  function tick(event: Event, box: HTMLInputElement, base: DocumentText) {
+    ticks.tick(event, box, tickable && !editOpen, (range) => ontick(base, range))?.catch(() => {});
+  }
 
   const closed = () => {
     editOpen = false;
