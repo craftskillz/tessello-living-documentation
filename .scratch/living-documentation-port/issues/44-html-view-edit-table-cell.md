@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-human (built; to try in the local Host, then done)
+**Status:** done (0e4ff07, b5ce07f)
 
 - [x] `src/lib/render.ts`: each `td` and `th` carries the `data-src` range of its content in the Document's text (remark's cell positions, as `drawChecks` already uses them)
 - [x] `src/lib/htmlEdits.ts`: a cell read back as Markdown with the inline rules of `blockToMarkdown` (strong, em, code, links, images, Tag markers, footnotes); a `<br>` read back as `<br>` (ticket 39), whatever the soft-breaks setting; a `|` typed in the text written `\|` (not inside inline code, where GFM still needs it escaped: check the rule and test it)
@@ -16,7 +16,7 @@
 - [x] Rule 8 of `docs/spec/html-generation.md`: tables are edited cell by cell; the whole table's Markdown field only as the fallback
 - [x] Unit tests (`test/htmlEdits.test.ts`, `test/format.test.ts` if the alignment moves) and browser tests (`e2e/html-view.test.ts`: a cell edited and the table realigned, a `|` typed, Shift+Enter, Escape, the fallback, the page address unchanged)
 - [x] Typecheck, unit and browser suites green
-- [ ] Tried in the local Host
+- [x] Tried in the local Host
 
 ## Settled
 
