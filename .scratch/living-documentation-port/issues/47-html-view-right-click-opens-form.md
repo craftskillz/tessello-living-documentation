@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-human (built; awaiting the local Host trial)
+**Status:** done (8fd6440)
 
 - [x] `src/view/HtmlView.svelte`: the `contextmenu` handler no longer calls `onsection`. It gathers the `data-src` ranges of the target and its ancestors inside the page (innermost first, as `rangesFrom` does in `ArticleTools.svelte`: share it rather than copy it) and asks `snippetAt(base.text, ranges)`; a block found whose kind is a configurable one opens its form (a new prop, e.g. `onsnippet(base, block)`, wired in `View.svelte` to the same dialog the reading view's **Edit …** opens); nothing found → the browser's menu, nothing prevented
 - [x] Configurable kinds: every kind of `EDITABLE_KINDS` except the simple ones (`heading-1`…`heading-4`, `unordered-list`, `ordered-list`): table, card, image, layout columns, collapsible, coloured section, coloured text, callout and quote, Mermaid, compare, tree, code block, separator, attachment, and the links. Defined once in `src/lib/snippets.ts` (e.g. `FORM_ON_RIGHT_CLICK`), not as a list in the View
@@ -16,7 +16,7 @@
 - [x] Spec: rule 9 of `docs/spec/html-generation.md` rewritten (right-click opens the form of the configurable component under the pointer, the innermost; simple blocks keep the browser's menu; the section editor only as rule 8's fallback); rule 5 of `docs/spec/documents-snippets.md` mentions the HTML view
 - [x] Browser tests (`e2e/html-view.test.ts`, replacing the "right-click in the HTML view" ones): right-click on a table opens the Table form, a change saved is on disk and in the page; on a Card's text opens the Card form; on an image inside a Card opens the Image form; on a paragraph, a heading and a list: no dialog and the default not prevented; with text selected: no dialog; Escape writes nothing; the escaped-text double-click still opens the section editor; the page address unchanged
 - [x] Typecheck, unit and browser suites green
-- [ ] Tried in the local Host
+- [x] Tried in the local Host
 
 ## Settled
 
@@ -31,8 +31,8 @@
 - Deleting a component from the HTML view is not part of this ticket (the reading view's menu has **Delete …**): to raise with the User if missed.
 - Inline kinds (links, coloured text) inside a paragraph: `snippetAt` must find them from the ranges given; check what the reading view does for them and do the same.
 - Built 2026-11-28. `snippetAt(text, ranges, kinds?)` takes `FORM_ON_RIGHT_CLICK` to keep only the configurable kinds; `rangesFrom` moved to `src/view/htmlEditing.ts`, shared by `ArticleTools.svelte` and `HtmlView.svelte`. The form is the reading view's (`editBlock` in `View.svelte`), and `paused` also holds while it is open.
-- Inline kinds: as in the reading view, only a paragraph that is exactly a link (or a coloured span) opens its form; a link or coloured text inside a longer paragraph keeps the browser's menu.
-- Nesting keeps `snippetAt`'s wrapper rule from the reading view: a code block or tree in a collapsible opens its own form; any other block inside a collapsible or a coloured section (a table, an image) opens the wrapper's form, whose field holds the content. Not the strict "innermost" of the ticket; same as the reading view's **Edit …**.
-- The form opened from the HTML view has the reading view's **Delete …** button (edit mode), so a component can be deleted from the HTML view through its form. Not asked for; to confirm with the User.
+- Inline kinds: as in the reading view, only a paragraph that is exactly a link (or a coloured span) opens its form; a link or coloured text inside a longer paragraph keeps the browser's menu (confirmed by the User 2026-11-28).
+- Nesting keeps `snippetAt`'s wrapper rule from the reading view: a code block or tree in a collapsible opens its own form; any other block inside a collapsible or a coloured section (a table, an image) opens the wrapper's form, whose field holds the content. Not the strict "innermost" of the ticket; same as the reading view's **Edit …**; confirmed by the User 2026-11-28.
+- The form opened from the HTML view has the reading view's **Delete …** button (edit mode), so a component can be deleted from the HTML view through its form. Not asked for; kept, confirmed by the User 2026-11-28.
 - Texts changed: `htmlHint` (right-click a component to change its options) and `htmlUnconvertible` (double-click again to open the section), English and French.
 
