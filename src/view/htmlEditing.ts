@@ -59,6 +59,16 @@ export function rangeOf(element: Element | null): TextRange | null {
   return match ? { from: Number(match[1]), to: Number(match[2]) } : null;
 }
 
+/** The data-src ranges of `element` and its ancestors up to, not including, `root`, innermost first. */
+export function rangesFrom(root: Element, element: Element): TextRange[] {
+  const ranges: TextRange[] = [];
+  for (let each: Element | null = element; each && each !== root; each = each.parentElement) {
+    const range = rangeOf(each);
+    if (range) ranges.push(range);
+  }
+  return ranges;
+}
+
 /**
  * The block of the page holding `target`: the child of the lead, of a section, of a Card block's body or of a column of a
  * column layout, the innermost one when they nest; a table's wrapper stands for the table. A Card block's title and the

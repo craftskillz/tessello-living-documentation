@@ -314,7 +314,7 @@ const doc = (body: string) => `${FRONT}# Title\n\n${body}`;
 const SOFT_OFF = { ".living-doc.json": '{"markdownSoftBreaks":false}' };
 const regionOf = (page: Opened["page"]) => page.getByRole("region", { name: "HTML view of the document" });
 
-async function openHtml(files: Record<string, string>) {
+async function openHtml(files: Record<string, string | Uint8Array>) {
   const opened = await project(files);
   await opened.page.getByRole("button", { name: "View as HTML" }).click();
   const view = regionOf(opened.page);
@@ -741,56 +741,105 @@ describe("editing inside Card blocks and column layouts in the HTML view", () =>
     assert.equal(await page.getByRole("dialog").count(), 0);
     assert.equal(host.folders.read(disk, "a.md"), text);
   });
-
-  test("right-click inside a Card block, on its title, or in a column opens the editor on the section that holds it", async () => {
-    const { page, view } = await openHtml({ "a.md": doc(`## S\n\nBefore.\n\n${CARD}\n${COLUMNS}\n## T\n\nOther.\n`) });
-    const dialog = sectionEditor(page);
-    for (const target of [view.getByText("Card text here."), view.locator(".ld-card-title"), view.getByText("Left side.")]) {
-      await target.click({ button: "right" });
-      await dialog.waitFor();
-      const content = await dialog.getByRole("textbox", { name: "Markdown" }).innerText();
-      assert.ok(content.includes("## S") && content.includes("Card text here.") && !content.includes("Other."));
-      await page.keyboard.press("Escape");
-      await dialog.waitFor({ state: "detached" });
-    }
-  });
 });
 
 describe("right-click in the HTML view", () => {
-  const BODY = "Lead one.\n\n## First\n\nAlpha.\n\n### Sub\n\nIn sub.\n\n## Second\n\nTail.\n";
-  const sectionEditor = (page: Opened["page"]) => page.getByRole("dialog", { name: "Edit section" });
+  const CARD = "<!-- card: Title -->\n\nCard text here.\n\n<!-- /card -->\n";
+  const IMAGE_CARD = "<!-- card: Pics -->\n\n![pic](pic.png)\n\n<!-- /card -->\n";
+  const TABLE = "| A   | B   |\n| --- | --- |\n| one | two |\n";
+  const form = (page: Opened["page"]) => page.getByRole("dialog", { name: "Edit snippet" });
+  const anyDialog = (page: Opened["page"]) => page.getByRole("dialog");
 
-  test("on a paragraph under a ### opens the editor on that section only, the HTML view stays under, closing returns to it", async () => {
-    const { page, view } = await openHtml({ "a.md": doc(BODY) });
-    await view.getByText("In sub.").click({ button: "right" });
-    const dialog = sectionEditor(page);
+  /** Right-clicks `target` and tells whether the page's own handler prevented the browser's menu. */
+  async function rightClick(page: Opened["page"], target: ReturnType<Opened["page"]["locator"]>): Promise<boolean> {
+    await page.evaluate(() => {
+      const mark = window as unknown as { __prevented?: boolean };
+      mark.__prevented = undefined;
+      document.addEventListener("contextmenu", (event) => (mark.__prevented = event.defaultPrevented), { once: true });
+    });
+    await target.click({ button: "right" });
+    return page.evaluate(() => (window as unknown as { __prevented?: boolean }).__prevented === true);
+  }
+
+  test("on a table opens the Table form; a change saved is on disk and in the page", async () => {
+    const text = doc(`## S\n\n${TABLE}`);
+    const { page, host, disk, view } = await openHtml({ "a.md": text });
+    assert.equal(await rightClick(page, view.locator("td", { hasText: "two" })), true);
+    const dialog = form(page);
     await dialog.waitFor();
-    const content = await dialog.getByRole("textbox", { name: "Markdown" }).innerText();
-    assert.ok(content.includes("### Sub") && content.includes("In sub.") && !content.includes("Alpha.") && !content.includes("Tail."));
     assert.equal(await view.locator(".ld-html-page").count(), 1);
-    await page.keyboard.press("Escape");
-    await dialog.waitFor({ state: "detached" });
-    await view.locator(".ld-html-page").waitFor();
+    await dialog.getByRole("textbox", { name: "Row 2, column 2" }).fill("deux");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await until(() => host.folders.read(disk, "a.md") === doc("## S\n\n| A   | B    |\n| --- | ---- |\n| one | deux |\n"), "the table, realigned, on disk");
+    await view.locator("td", { hasText: "deux" }).waitFor();
+    assert.equal(await anyDialog(page).count(), 0);
   });
 
-  test("in the lead opens only the lead", async () => {
-    const { page, view } = await openHtml({ "a.md": doc(BODY) });
-    await view.getByText("Lead one.").click({ button: "right" });
-    const dialog = sectionEditor(page);
+  test("on a table's check box cell opens the Table form like any cell", async () => {
+    const text = doc("## S\n\n<!-- table-checkboxes -->\n|     | Task  |\n| --- | ----- |\n| [x] | Spec  |\n");
+    const { page, host, disk, view } = await openHtml({ "a.md": text });
+    await view.locator("input[type=checkbox]").click({ button: "right" });
+    await form(page).waitFor();
+    assert.equal(host.folders.read(disk, "a.md"), text);
+  });
+
+  test("on a Card's text opens the Card form", async () => {
+    const { page, view } = await openHtml({ "a.md": doc(`## S\n\n${CARD}`) });
+    assert.equal(await rightClick(page, view.getByText("Card text here.")), true);
+    const dialog = form(page);
     await dialog.waitFor();
-    const content = await dialog.getByRole("textbox", { name: "Markdown" }).innerText();
-    assert.ok(content.includes("Lead one.") && !content.includes("## First"));
+    assert.equal(await dialog.getByLabel("Title").inputValue(), "Title");
   });
 
-  test("with text selected, or on the title, no section editor opens", async () => {
-    const { page, view } = await openHtml({ "a.md": doc(BODY) });
-    await view.getByText("Tail.").dblclick();
-    await view.getByText("Tail.").click({ button: "right" });
+  test("on a list in a column of a layout opens the Layout form", async () => {
+    const { page, view } = await openHtml({ "a.md": doc("## S\n\n<!-- layout-columns -->\n<!-- col -->\nLeft side.\n<!-- col -->\n- a\n- b\n<!-- /layout-columns -->\n") });
+    assert.equal(await rightClick(page, view.locator(".ld-column li", { hasText: "b" })), true);
+    const dialog = form(page);
+    await dialog.waitFor();
+    assert.equal(await dialog.getByLabel("Columns").isDisabled(), true);
+  });
+
+  test("on an image inside a Card opens the Image form", async () => {
+    const { page, view } = await openHtml({ "a.md": doc(`## S\n\n${IMAGE_CARD}`), "pic.png": PNG });
+    await view.locator(".ld-card-body img").waitFor();
+    await view.locator(".ld-card-body img").click({ button: "right" });
+    const dialog = form(page);
+    await dialog.waitFor();
+    assert.equal(await dialog.getByLabel("Alt text").inputValue(), "pic");
+  });
+
+  test("on a paragraph, a heading and a list: no dialog, the browser's menu is not prevented", async () => {
+    const { page, view } = await openHtml({ "a.md": doc("## S\n\nPlain words.\n\n### Sub\n\n- item one\n- item two\n") });
+    for (const target of [view.getByText("Plain words."), view.locator("h3", { hasText: "Sub" }), view.getByText("item two")]) {
+      assert.equal(await rightClick(page, target), false);
+      await page.keyboard.press("Escape");
+      assert.equal(await anyDialog(page).count(), 0);
+    }
+  });
+
+  test("on the title and in the lead: the browser's menu stays", async () => {
+    const { page, view } = await openHtml({ "a.md": doc("Lead one.\n\n## S\n\nBody.\n") });
+    assert.equal(await rightClick(page, view.locator("h1")), false);
+    assert.equal(await rightClick(page, view.getByText("Lead one.")), false);
+    assert.equal(await anyDialog(page).count(), 0);
+  });
+
+  test("with text selected, no form opens", async () => {
+    const { page, view } = await openHtml({ "a.md": doc(`## S\n\n${CARD}`) });
+    await view.getByText("Card text here.").dblclick();
+    assert.equal(await rightClick(page, view.getByText("Card text here.")), false);
+    assert.equal(await anyDialog(page).count(), 0);
+  });
+
+  test("Escape closes the form and writes nothing", async () => {
+    const text = doc(`## S\n\n${CARD}`);
+    const { page, host, disk, view } = await openHtml({ "a.md": text });
+    await view.getByText("Card text here.").click({ button: "right" });
+    await form(page).waitFor();
     await page.keyboard.press("Escape");
-    assert.equal(await sectionEditor(page).count(), 0);
-    await view.locator("h1").click({ button: "right" });
-    await page.keyboard.press("Escape");
-    assert.equal(await sectionEditor(page).count(), 0);
+    await form(page).waitFor({ state: "detached" });
+    await view.locator(".ld-html-page").waitFor();
+    assert.equal(host.folders.read(disk, "a.md"), text);
   });
 });
 

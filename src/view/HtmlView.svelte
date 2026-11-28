@@ -7,6 +7,8 @@
   import type { TextEdit, TextRange } from "../lib/edits.ts";
   import { blockEdit, blockLines, blockToMarkdown, cellEdit, cellToMarkdown, sameIgnoringWhitespace } from "../lib/htmlEdits.ts";
   import { htmlSectionAt } from "../lib/sections.ts";
+  import { FORM_ON_RIGHT_CLICK } from "../lib/snippets.ts";
+  import { snippetAt, type SnippetBlock } from "../lib/snippetBlocks.ts";
   import type { DocumentText } from "../lib/project.ts";
     import { htmlPage, standaloneHtml } from "../lib/htmlPage.ts";
   import { readingLanguage } from "../lib/readingScript.ts";
@@ -14,7 +16,7 @@
   import { htmlTemplateOf } from "../lib/htmlTemplates.ts";
   import { loadImages, mimeOf } from "../lib/images.ts";
   import { t } from "../lib/i18n.ts";
-  import { editableBlockAt, hasSelectedText, rangeOf, selectionOf, startInlineEdit, startSourceEdit, type CommitResult } from "./htmlEditing.ts";
+  import { editableBlockAt, hasSelectedText, rangesFrom, selectionOf, startInlineEdit, startSourceEdit, type CommitResult } from "./htmlEditing.ts";
   import { drawDiagrams } from "./mermaid.ts";
   import { createTableTicks } from "./tableTicks.ts";
   import ReadAloud from "./ReadAloud.svelte";
@@ -38,6 +40,7 @@
     tickable,
     ontick,
     onsection,
+    onsnippet,
     savelanguage,
     readingPreferences,
     onvoice,
@@ -51,7 +54,7 @@
     softBreaks: boolean;
     /** The Project's table colours. */
     tablePalette: TablePalette;
-    /** The page is not drawn again while true (the section editor is open over it). */
+    /** The page is not drawn again while true (the section editor or a component's form is open over it). */
     paused: boolean;
     readBytes: (path: string) => Promise<Uint8Array>;
     /** Back to the reading view of the Document. */
@@ -69,8 +72,10 @@
     tickable: boolean;
     /** Ticks the table check box at `range` of `base` (the text the page was drawn from); rejects when refused or failed (already reported). */
     ontick: (base: DocumentText, range: TextRange) => Promise<void>;
-    /** Right-click, or a block that cannot be edited in place: the section editor on this range. */
+    /** A paragraph or heading that cannot be edited in place (its text does not read back as its source): the section editor on this range. */
     onsection: (range: TextRange) => void;
+    /** Right-click on a component that has options: its form, opened on `block` of `base` (the text the page was drawn from). */
+    onsnippet: (base: DocumentText, block: SnippetBlock) => void;
     /** Read aloud: writes `language: <code>` (version-checked); resolves to a translated failure, or null when written. */
     savelanguage: (code: string) => Promise<string | null>;
     /** The voice kept per language and the speed. */
@@ -151,11 +156,11 @@
       selectedBeforeClick = null;
       if (selected || editOpen) return;
       const target = event.target as Element;
-      const from = target.closest(".ld-lead, section.ld-section") ? rangeOf(target.closest("[data-src]"))?.from : undefined;
-      const section = from === undefined ? null : htmlSectionAt(base.text, from);
-      if (!section) return;
+      if (!target.closest(".ld-lead, section.ld-section")) return;
+      const block = snippetAt(base.text, rangesFrom(element, target), FORM_ON_RIGHT_CLICK);
+      if (!block) return;
       event.preventDefault();
-      onsection(section);
+      onsnippet(base, block);
     };
     const dblclick = (event: MouseEvent) => {
       if (!editOpen) edit(event.target, base, root);

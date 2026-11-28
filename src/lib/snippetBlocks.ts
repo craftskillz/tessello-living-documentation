@@ -179,9 +179,9 @@ function unprefixed(source: string, prefix: string): string {
 
 const length = (range: TextRange) => range.to - range.from;
 
-/** The snippet a click edits, given the data-src ranges of the clicked element and its ancestors (innermost first); null when none is a recognized, editable snippet. */
-export function snippetAt(text: string, ranges: TextRange[]): SnippetBlock | null {
-  const candidates = snippetBlocks(text).filter((block) => ranges.some((range) => range.from === block.element.from && range.to === block.element.to));
+/** The snippet a click edits, given the data-src ranges of the clicked element and its ancestors (innermost first); null when none is a recognized, editable snippet. With `kinds`, only snippets of those kinds are candidates. */
+export function snippetAt(text: string, ranges: TextRange[], kinds?: ReadonlySet<SnippetKind>): SnippetBlock | null {
+  const candidates = snippetBlocks(text).filter((block) => (!kinds || kinds.has(block.kind)) && ranges.some((range) => range.from === block.element.from && range.to === block.element.to));
   const wrappers = candidates.filter((block) => block.kind === "collapsible" || block.kind === "colored-section");
   if (wrappers.length > 0) {
     const code = candidates.find((block) => block.kind === "code-block" || block.kind === "tree");

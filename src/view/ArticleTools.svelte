@@ -7,6 +7,7 @@
   import type { DocumentText } from "../lib/project.ts";
   import { snippetAt, type SnippetBlock } from "../lib/snippetBlocks.ts";
   import { copyImage, copyTable } from "./copy.ts";
+  import { rangesFrom } from "./htmlEditing.ts";
 
   let {
     article,
@@ -48,21 +49,6 @@
   let enlarged = $state<{ src: string; alt: string } | null>(null);
   let dialog = $state<HTMLDialogElement>();
   let menuElement = $state<HTMLElement>();
-
-  const rangeOf = (element: Element): TextRange | null => {
-    const source = /^(\d+)-(\d+)$/.exec(element.getAttribute("data-src") ?? "");
-    return source ? { from: Number(source[1]), to: Number(source[2]) } : null;
-  };
-
-  /** The data-src ranges of `element` and its ancestors inside the article, innermost first. */
-  function rangesFrom(root: HTMLElement, element: Element): TextRange[] {
-    const ranges: TextRange[] = [];
-    for (let each: Element | null = element; each && each !== root; each = each.parentElement) {
-      const range = rangeOf(each);
-      if (range) ranges.push(range);
-    }
-    return ranges;
-  }
 
   $effect(() => {
     if (!article) return;

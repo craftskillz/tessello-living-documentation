@@ -31,6 +31,9 @@ export const SNIPPET_CATEGORIES: readonly { key: SnippetCategory; kinds: readonl
 /** Kinds the reading view reopens in their form (all but emojis and kanban). */
 export const EDITABLE_KINDS: ReadonlySet<SnippetKind> = new Set(SNIPPET_CATEGORIES.flatMap((each) => each.kinds).filter((kind) => kind !== "emojis" && kind !== "kanban"));
 
+/** Kinds the HTML view's right-click opens the form of: the editable ones but the simple blocks (headings, lists), which are edited in place. */
+export const FORM_ON_RIGHT_CLICK: ReadonlySet<SnippetKind> = new Set([...EDITABLE_KINDS].filter((kind) => !/^heading-[1-4]$/.test(kind) && kind !== "unordered-list" && kind !== "ordered-list"));
+
 const WITH_PREVIEW: ReadonlySet<SnippetKind> = new Set(["separator", "columns", "card", "kanban", "mermaid", "compare", "emojis", "link", "doc-link", "anchor-link", "anchor-doc-link", "image"]);
 
 /** Whether the dialog shows the Markdown preview for `kind` (the other kinds have their own live preview). */

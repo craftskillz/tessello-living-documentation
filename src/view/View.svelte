@@ -2362,11 +2362,12 @@
             path={path!}
             softBreaks={settings.softBreaks}
             tablePalette={settings.tablePalette}
-            paused={session?.kind === "section"}
+            paused={session?.kind === "section" || blockDialog !== null}
             onedit={saveHtmlEdit}
             tickable={blockActionsOn}
             ontick={(base, range) => tickWrite((asked, file) => toggleCheck(asked, file, base, range))}
             onsection={startSection}
+            onsnippet={editBlock}
             readBytes={(imagePath) => project!.readBytes(imagePath)}
             onback={() => (htmlOpen = false)}
             onchoose={openChooser}

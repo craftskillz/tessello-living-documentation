@@ -8,7 +8,7 @@ import { parseDocument } from "../src/lib/document.ts";
 import { applyEdits, type TextRange } from "../src/lib/edits.ts";
 import { openProject } from "../src/lib/project.ts";
 import { renderDocument } from "../src/lib/render.ts";
-import { buildSnippet, parseSnippet } from "../src/lib/snippets.ts";
+import { buildSnippet, EDITABLE_KINDS, FORM_ON_RIGHT_CLICK, parseSnippet } from "../src/lib/snippets.ts";
 import { deleteBlock, insertAfter, replaceBlock, saveSnippet, snippetAt, snippetBlocks } from "../src/lib/snippetBlocks.ts";
 
 /** The article the View shows for `text`. */
@@ -486,5 +486,43 @@ describe("card blocks", () => {
     const block = snippetBlocks(text).find((each) => each.kind === "card")!;
     const data = parseSnippet("card", block.markdown, {} as never);
     assert.equal(applyEdits(text, [replaceBlock(text, block, buildSnippet({ ...data, title: "New" } as never, {} as never))]), `Intro\n\n<!-- card: New | style: deck -->\n\nBody\n\n<!-- /card -->\n`);
+  });
+});
+
+describe("the snippet a right-click opens the form of", () => {
+  const text = "# Title\n\nPlain.\n\n<!-- layout-columns -->\n<!-- col -->\n- a\n- b\n\n<!-- col -->\nx\n\n<!-- /layout-columns -->\n\n<!-- card: T -->\n\nPara\n\n![i](a.png)\n\n| a |\n| --- |\n| 1 |\n\n<!-- /card -->\n\n[Go](https://x.y)\n\n- top\n- list\n";
+  const html = render(text);
+  const layout = srcOf(html, 'div class="ld-columns"');
+  const card = srcOf(html, 'div class="ld-card ld-card-plain"');
+  const rightClick = (ranges: TextRange[]) => snippetAt(text, ranges, FORM_ON_RIGHT_CLICK)?.kind ?? null;
+
+  test("the kinds are the editable ones but headings and lists", () => {
+    assert.deepEqual([...EDITABLE_KINDS].filter((kind) => !FORM_ON_RIGHT_CLICK.has(kind)), ["heading-1", "heading-2", "heading-3", "heading-4", "unordered-list", "ordered-list"]);
+    assert.ok(FORM_ON_RIGHT_CLICK.has("table") && FORM_ON_RIGHT_CLICK.has("card") && FORM_ON_RIGHT_CLICK.has("link"));
+  });
+
+  test("a list in a layout column opens the layout, a paragraph in a card the card", () => {
+    assert.equal(rightClick([srcOf(html, "li"), srcOf(html, "ul"), layout]), "columns");
+    assert.equal(rightClick([srcOf(html, "p", 2), card]), "card");
+  });
+
+  test("an image in a card opens the image, a table in a card the table", () => {
+    assert.equal(rightClick([srcOf(html, "p", 3), card]), "image");
+    assert.equal(rightClick([srcOf(html, "td"), srcOf(html, "table"), card]), "table");
+  });
+
+  test("a heading, a plain paragraph and a top-level list open nothing", () => {
+    assert.equal(rightClick([srcOf(html, "h1")]), null);
+    assert.equal(rightClick([srcOf(html, "p", 0)]), null);
+    assert.equal(rightClick([srcOf(html, "li", 2), srcOf(html, "ul", 1)]), null);
+  });
+
+  test("a paragraph that is only a link opens the link", () => {
+    assert.equal(rightClick([srcOf(html, "p", 4)]), "link");
+  });
+
+  test("without kinds, the heading and the list are still found", () => {
+    assert.equal(snippetAt(text, [srcOf(html, "h1")])?.kind, "heading-1");
+    assert.equal(snippetAt(text, [srcOf(html, "ul", 1)])?.kind, "unordered-list");
   });
 });
