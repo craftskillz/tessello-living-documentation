@@ -4,7 +4,7 @@
 
 **Blocked by:** none (ticket 43, editing inside Cards and columns, then applies to both views if done first; else blocks inside them stay out of reach here too)
 
-**Status:** ready-for-human (1b671a3; awaiting the Host trial)
+**Status:** done (1b671a3)
 
 - [x] Reuse, not copy: `src/lib/htmlEdits.ts` and `src/lib/tables.ts` as they are; `src/view/htmlEditing.ts` (`startInlineEdit`, `startSourceEdit`, `editableBlockAt`) used by both views. Only the search for the block under the pointer differs: in the reading view a block is a child of the `article.document` (or of a list item's, quote's… container already handled by `topLevelBlock`'s rules), not of `.ld-lead`/`section.ld-section`; give `topLevelBlock` the container selector (or the root) rather than a second copy. The module's name (`htmlEditing`) may change to fit both (`inlineEditing`)
 - [x] The commit and fallback logic of `HtmlView.svelte` (`edit`, `editCell`, `write`, `commit`) moved where both views use it (a small helper in `src/view/`, or a Svelte action), not duplicated in `View.svelte`
@@ -18,7 +18,7 @@
 - [x] Spec: `docs/spec/documents-reading-and-editing.md` gets the double-click editing rule (by reference to html-generation rule 8, with the reading view's differences: right-click menu unchanged, theme, annotations marker); `docs/spec/documents-snippets.md` no longer says a double-click on a cell opens the Table form; the annotations spec mentions that a double-click is not taken by the marker
 - [x] Browser tests (a new `e2e/reading-editing.test.ts` or the reading view's file): a paragraph edited in place and saved; a heading renamed with Enter (the table of contents follows); a list as Markdown in a field; a cell edited and the table realigned; a cell with escaped text → the whole table's field; Escape writes nothing; a conflict keeps the edit open with the message; an agent edit during an edit waits; a link click during an edit does nothing; marker active: a drag-selection opens the annotation popup, a double-click edits and opens no popup; read-only Document: nothing; dark theme: the field readable; the page address unchanged
 - [x] Typecheck, unit and browser suites green
-- [ ] Tried in the local Host
+- [x] Tried in the local Host
 
 ## Settled
 
