@@ -47,6 +47,7 @@
   import ArticleTools from "./ArticleTools.svelte";
   import TagMarkers from "./TagMarkers.svelte";
   import { applyLineLabels } from "./lines.ts";
+  import { syncScroll } from "./scrollSync.ts";
   import Editor from "./Editor.svelte";
   import Snippets from "./Snippets.svelte";
   import { saveSnippet, type SnippetBlock, type SnippetChange } from "../lib/snippetBlocks.ts";
@@ -951,6 +952,13 @@
   // The preview of the section editor shows its Images like the reading; each is read once while the editor is open
   // (not again at every keystroke).
   let preview = $state<HTMLElement>();
+  let previewPane = $state<HTMLElement>();
+  // The Markdown and its preview scroll together.
+  $effect(() => {
+    if (!sectionEditor || !previewPane || !preview) return;
+    const editor = sectionEditor;
+    return syncScroll({ editor: editor.scroller(), lineTop: (offset) => editor.lineTop(offset), preview: previewPane, article: preview });
+  });
   let previewImages = new Map<string, Promise<Uint8Array>>();
   $effect(() => {
     previewHtml;
@@ -2687,7 +2695,7 @@
         <div class="pane-bar">
           <button type="button" onclick={() => toggleExpanded("preview")}>{expandedPane === "preview" ? t("showBoth") : t("expandPreview")}</button>
         </div>
-        <section class="preview" aria-label={t("preview")}>
+        <section class="preview" aria-label={t("preview")} bind:this={previewPane}>
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
           <article class="document" bind:this={preview} onclick={(event) => event.preventDefault()}>{@html previewHtml}</article>
         </section>

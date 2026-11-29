@@ -99,6 +99,18 @@
     view?.focus();
   }
 
+  /** The element that scrolls the editor (in the section dialog, the editor grows and its frame scrolls). */
+  export function scroller(): HTMLElement {
+    return element;
+  }
+
+  /** The height of the line holding `offset` in the text, from the top of the scroller's content. */
+  export function lineTop(offset: number): number {
+    if (!view) return 0;
+    const block = view.lineBlockAt(Math.min(Math.max(offset, 0), view.state.doc.length));
+    return block.top + view.documentTop - element.getBoundingClientRect().top + element.scrollTop;
+  }
+
   /** The selected text ("" when only a caret). */
   export function selection(): string {
     if (!view) return "";

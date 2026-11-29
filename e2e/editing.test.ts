@@ -296,6 +296,32 @@ describe("the section dialog's layout", () => {
     assert.equal(page.url(), address);
   });
 
+  test("the Markdown and the preview scroll together, either way", async () => {
+    const long = Array.from({ length: 80 }, (_, i) => `## Part ${i}\n\nParagraph ${i}.\n`).join("\n");
+    const { page } = await withProject({ "a.md": `# One\n\nSee below.\n\n${long}` });
+    const address = page.url();
+    const dialog = await openSection(page);
+    const editor = dialog.locator(".pane:has(.cm-editor) > .editor");
+    const preview = dialog.getByRole("region", { name: "Preview" });
+    // The heading at the top of a pane: its number.
+    const topOf = (scroller: import("playwright").Locator, selector: string) =>
+      scroller.evaluate((element, selector) => {
+        const top = element.getBoundingClientRect().top;
+        const first = [...element.querySelectorAll(selector)].find((each) => /Part \d+/.test(each.textContent ?? "") && each.getBoundingClientRect().bottom > top + 4);
+        return Number(/Part (\d+)/.exec(first?.textContent ?? "")?.[1] ?? -1);
+      }, selector);
+
+    await editor.evaluate((element) => (element.scrollTop = element.scrollHeight / 2));
+    await until(async () => {
+      const markdown = await topOf(editor, ".cm-line");
+      return markdown > 20 && Math.abs((await topOf(preview, "h2")) - markdown) <= 1;
+    }, "the preview follows the Markdown");
+
+    await preview.evaluate((element) => (element.scrollTop = element.scrollHeight - element.clientHeight));
+    await until(async () => (await topOf(editor, ".cm-line")) > 70, "the Markdown follows the preview to the end");
+    assert.equal(page.url(), address);
+  });
+
   test("each pane expands to the full width and back; a wide table scrolls horizontally", async () => {
     const { page } = await withProject({ "a.md": `# One\n\nSee below.\n\n${wide}` });
     const address = page.url();
