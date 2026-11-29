@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** built, to try in the local Host
+**Status:** built (74a4c02), to try in the local Host
 
 - [x] `src/lib/projects.ts`, storage (additive, ADR 0003/0013): a stored Project gains `grants: string[]` (every grant id of its folder, in any browser), and its `repository` gains `grants: string[]`. When absent, they are read as `[id]` and `[repository.id]`. `project.id` never changes and keeps keying favorites, label filters, `lastOpened`, `active` and the `sync` entry (the CLI reads only `id` and `repository`: no CLI change, which is checked in `../tessello/packages/cli/src/living-documentation-sync.ts`).
 - [x] The folder of a Project in this browser is its first grant id that `module.folders.list()` lists as granted, else the first it lists. Every place that builds a `Folder` from `project.id` (`folderOf`, `open`, `startDocument`, `connectRepository`'s `mustContain` and "repository is the Project folder" test, `releaseUnused`) uses it.
