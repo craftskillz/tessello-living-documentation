@@ -64,8 +64,8 @@ const VOICES = [
   { name: "Anna", lang: "de-DE" },
 ];
 
-async function project(files: Record<string, string>, options: { locale?: string; voices?: typeof VOICES } = {}) {
-  const opened = await withProject(files, { locale: options.locale, init: fakeSpeech(options.voices ?? VOICES) });
+async function project(files: Record<string, string>, options: { locale?: string; voices?: typeof VOICES; quickChecks?: boolean } = {}) {
+  const opened = await withProject(files, { locale: options.locale, init: fakeSpeech(options.voices ?? VOICES), quickChecks: options.quickChecks });
   watched = { page: opened.page, address: opened.page.url() };
   return opened;
 }
@@ -254,7 +254,7 @@ describe("Reading language", () => {
   });
 
   test("a conflict overwrites nothing; the dialog stays open and Retry writes", async () => {
-    const { page, host, disk } = await project({ "a.md": "# A\n\nMine.\n" });
+    const { page, host, disk } = await project({ "a.md": "# A\n\nMine.\n" }, { quickChecks: false });
     await page.getByRole("button", { name: "Listen" }).click();
     const dialog = page.getByRole("dialog", { name: "Reading language" });
     await dialog.waitFor();

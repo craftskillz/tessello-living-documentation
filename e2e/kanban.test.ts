@@ -283,7 +283,7 @@ describe("the board", () => {
   });
 
   test("a column renamed onto an existing folder says so and stays in the dialog; a board edited meanwhile reloads", async () => {
-    const { page, host, disk } = await withProject({ ...files(), "projets/Archive/old.md": "# Old\n" });
+    const { page, host, disk } = await withProject({ ...files(), "projets/Archive/old.md": "# Old\n" }, { quickChecks: false });
     const address = page.url();
     await openEditColumns(page);
     await rowsOf(page).nth(2).fill("Archive");

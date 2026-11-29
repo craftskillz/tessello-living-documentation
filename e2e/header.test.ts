@@ -583,7 +583,7 @@ describe("the Document header: description, tags, dates and Type", () => {
   });
 
   test("a Document changed on disk meanwhile is not overwritten", async () => {
-    const { page, host, disk } = await project({ "plan.md": plan });
+    const { page, host, disk } = await project({ "plan.md": plan }, { quickChecks: false });
     await page.getByRole("button", { name: "Add type" }).click();
     await page.getByRole("combobox", { name: "Type" }).fill("ADR");
     const theirs = plan + "Agent line.\n";

@@ -66,7 +66,9 @@
 
   let { host }: { host: ConnectedModule } = $props();
 
-  const CHECK_MS = 5000;
+  /** How often the Project is checked for changes made outside (by an agent, on disk). The browser tests set a shorter
+   * one before the page loads, so a test waiting for a check does not wait 5 seconds. */
+  const CHECK_MS = (globalThis as { livingDocumentationCheckMs?: number }).livingDocumentationCheckMs ?? 5000;
   const AUTOSAVE_MS = 1000;
   const projects = $derived(createProjects(host));
 

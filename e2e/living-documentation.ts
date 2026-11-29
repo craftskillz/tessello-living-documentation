@@ -18,8 +18,10 @@ import {
   WIDGET_SIZES,
 } from "@tessello/sdk/testing";
 
-// The View checks the Project for agent edits every 5 seconds: waits must outlast one check.
+// The View checks the Project for agent edits every 5 seconds as shipped: waits must outlast one check.
 setWaitTimeout(12_000);
+/** The change check of a View opened with `quickChecks` (the default): a test waiting for it waits this long. */
+const QUICK_CHECK_MS = 250;
 
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
 const manifest = JSON.parse(
@@ -63,23 +65,29 @@ export interface Opened {
 }
 
 /** Opens the View on a Test Host of its own, with the Module's Permissions. */
-export async function openView(options: { storage?: TestHostOptions["storage"]; locale?: string; host?: TestHost; init?: (page: Page) => Promise<void> } = {}): Promise<Opened> {
+export async function openView(
+  options: { storage?: TestHostOptions["storage"]; locale?: string; host?: TestHost; init?: (page: Page) => Promise<void>; quickChecks?: boolean } = {},
+): Promise<Opened> {
   const host = options.host ?? createTestHost({ module, permissions: manifest.permissions, storage: options.storage, locale: options.locale });
   const { browser, server } = await start();
   const page = await (await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] })).newPage();
   await slowDownCpu(page);
+  if (options.quickChecks ?? true) await page.addInitScript((ms) => ((globalThis as { livingDocumentationCheckMs?: number }).livingDocumentationCheckMs = ms), QUICK_CHECK_MS);
   await options.init?.(page);
   const surface = await host.attach(page, { surface: "view" });
   await page.goto(`${server.url}/${manifest.view.entry}`);
   return { page, host, surface };
 }
 
-/** The View with a Project connected on a folder holding `files`, as the User does on a first visit. */
+/**
+ * The View with a Project connected on a folder holding `files`, as the User does on a first visit. `quickChecks: false`
+ * keeps the shipped 5-second change check: for a test that changes the disk and acts before the View notices.
+ */
 export async function withProject(
   files: Record<string, string | Uint8Array>,
-  options: { locale?: string; init?: (page: Page) => Promise<void> } = {},
+  options: { locale?: string; init?: (page: Page) => Promise<void>; quickChecks?: boolean } = {},
 ): Promise<Opened & { disk: TestFolder }> {
-  const opened = await openView({ locale: options.locale, init: options.init });
+  const opened = await openView({ locale: options.locale, init: options.init, quickChecks: options.quickChecks });
   const disk = opened.host.folders.create("docs", files);
   opened.host.folders.choose(disk);
   await opened.page.getByRole("button", { name: options.locale === "fr" ? "Connecter un dossier" : "Connect a folder" }).click();

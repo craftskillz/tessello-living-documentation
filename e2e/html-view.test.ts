@@ -104,7 +104,7 @@ describe("the template dialog", () => {
   });
 
   test("a conflict overwrites nothing and tells the User to try again", async () => {
-    const { page, host, disk } = await project({ "a.md": "# A\n\nMine.\n" });
+    const { page, host, disk } = await project({ "a.md": "# A\n\nMine.\n" }, { quickChecks: false });
     await page.getByRole("button", { name: "Generate as HTML" }).click();
     await page.getByRole("dialog", { name: "Choose an HTML template" }).waitFor();
     host.folders.write(disk, "a.md", "# A\n\nAgent.\n");
@@ -314,8 +314,8 @@ const doc = (body: string) => `${FRONT}# Title\n\n${body}`;
 const SOFT_OFF = { ".living-doc.json": '{"markdownSoftBreaks":false}' };
 const regionOf = (page: Opened["page"]) => page.getByRole("region", { name: "HTML view of the document" });
 
-async function openHtml(files: Record<string, string | Uint8Array>) {
-  const opened = await project(files);
+async function openHtml(files: Record<string, string | Uint8Array>, options: Parameters<typeof withProject>[1] = {}) {
+  const opened = await project(files, options);
   await opened.page.getByRole("button", { name: "View as HTML" }).click();
   const view = regionOf(opened.page);
   await view.locator(".ld-html-page").waitFor();
@@ -654,7 +654,7 @@ describe("ticking a table's check boxes in the HTML view", () => {
 
   test("a refused write puts the box and the row back and says so", async () => {
     const text = doc(`## S\n\n${TABLE}`);
-    const { page, host, disk, view } = await openHtml({ "a.md": text });
+    const { page, host, disk, view } = await openHtml({ "a.md": text }, { quickChecks: false });
     const row = rowOf(view, "Tests");
     // The file changes on disk before the page notices (it looks every 5 seconds): the saved text no longer has the box where the page thinks.
     const agent = doc(`## S\n\nA new paragraph above.\n\n${TABLE}`);
