@@ -26,7 +26,9 @@
   async function reconnect() {
     if (!active) return;
     try {
-      await projects.reconnect(active);
+      const result = await projects.reconnect(active);
+      // Only an unavailable Project gets here, whose grant is allowed again: no folder is chosen, so no other name.
+      if (result.kind === "differentName") await result.drop();
     } catch {
       // The User cancelled or the browser refused: the Project stays unavailable.
     }
@@ -45,12 +47,17 @@
       <strong>{t("title")}</strong>
       <span>{failed ? t("failed") : t("connect")}</span>
     </button>
-  {:else if active.state === "unavailable"}
+  {:else if active.state === "elsewhere"}
+    <button class="head" onclick={() => host.openView()}>
+      <strong>{t("title")}</strong>
+      <span>{t("widgetElsewhere")}</span>
+    </button>
+  {:else if active.state !== "available"}
     <div class="head">
       <strong>{t("title")}</strong>
       <span>{t("unavailable", { name: active.name })}</span>
     </div>
-    <button class="primary" onclick={() => void reconnect()}>{t("reconnect")}</button>
+    {#if active.state === "unavailable"}<button class="primary" onclick={() => void reconnect()}>{t("reconnect")}</button>{/if}
   {:else}
     <button class="head" onclick={() => host.openView()}>
       <strong>{t("title")}</strong>

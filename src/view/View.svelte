@@ -10,6 +10,7 @@
   import { replaceSection, sectionAt } from "../lib/sections.ts";
   import { parseDocument, setField, setType } from "../lib/document.ts";
   import { htmlTemplateOf, type HtmlTemplateId } from "../lib/htmlTemplates.ts";
+  import DifferentNameDialog from "./DifferentNameDialog.svelte";
   import HtmlTemplateDialog from "./HtmlTemplateDialog.svelte";
   import SkillsDialog from "./SkillsDialog.svelte";
   import { type Skill, touchesSkills } from "../lib/skills.ts";
@@ -27,7 +28,7 @@
   import { entryMapper } from "../lib/links.ts";
   import { compileLabelFilter, NO_LABEL_FILTER, type LabelFilter } from "../lib/labels.ts";
   import { DEFAULT_SETTINGS, readSettings, setExcluded, setShownExtensions, setSoftBreaks, setTablePalette, setTagNames, SETTINGS_FILE, type ProjectSettings } from "../lib/projectSettings.ts";
-  import { createProjects, DEFAULT_READING, FolderRefused, MAX_FAVORITES, SIDEBAR_WIDTH, TOC_WIDTH, type DisplayPreferences, type Favorite, type ListedProject, type ProjectInfo, projectLabel, type ReadingPreferences, type SyncEntry } from "../lib/projects.ts";
+  import { createProjects, DEFAULT_READING, FolderRefused, MAX_FAVORITES, SIDEBAR_WIDTH, TOC_WIDTH, type DisplayPreferences, type Favorite, type GrantState, type ListedProject, type ProjectInfo, projectLabel, type ReadingPreferences, type ReconnectResult, type SyncEntry } from "../lib/projects.ts";
   import { tablePaletteCss, type TablePalette } from "../lib/tablePalette.ts";
   import ProjectSettingsPanel from "./ProjectSettings.svelte";
   import Versions from "./Versions.svelte";
@@ -1100,20 +1101,51 @@
     }
   }
 
-  /** Asks the User to allow the Project's folder again, straight from the click, then opens it. */
+  /** The folder chosen for an `elsewhere` Project (or its repository) is not called like the one it was connected with: the User decides. */
+  let confirming = $state<{ chosen: string; name: string; result: Extract<ReconnectResult, { kind: "differentName" }>; target: ListedProject; repository: boolean; running: boolean } | null>(null);
+
+  /** Opens the Project once its folder is granted here. */
+  async function openReconnected(target: ListedProject) {
+    await loadProjects();
+    const now = { ...target, state: "available" as const };
+    if (active?.id === target.id) await openProjectAs(now);
+    else await switchTo(now);
+  }
+
+  /** Asks the User to allow the Project's folder again, or to choose it when it is elsewhere, straight from the click, then opens it. */
   function reconnectProject(target: ListedProject) {
     const asked = projects.reconnect(target);
     void (async () => {
       try {
-        if (!(await asked)) return;
-        await loadProjects();
-        const now = { ...target, state: "available" as const };
-        if (active?.id === target.id) await openProjectAs(now);
-        else await switchTo(now);
+        const result = await asked;
+        if (result.kind === "differentName") confirming = { chosen: result.name, name: target.name, result, target, repository: false, running: false };
+        else if (result.kind === "available") await openReconnected(target);
       } catch (reason) {
-        fail(reason);
+        const refused = refusedText(reason);
+        if (refused) report(refused);
+        else fail(reason);
       }
     })();
+  }
+
+  /** The User answered the question about a folder of another name. */
+  async function answerDifferentName(use: boolean) {
+    const asked = confirming;
+    if (!asked || asked.running) return;
+    asked.running = true;
+    try {
+      if (use) await asked.result.keep();
+      else await asked.result.drop();
+      confirming = null;
+      await loadProjects();
+      if (!use) return;
+      if (asked.repository) await loadRepository();
+      else await openReconnected(asked.target);
+    } catch (reason) {
+      confirming = null;
+      if (asked.repository) repositoryFailure = t("repositoryFailed");
+      else fail(reason);
+    }
   }
 
   let removing = $state<{ project: ListedProject; running: boolean } | null>(null);
@@ -1140,7 +1172,7 @@
 
   // The Project settings panel of the Active Project.
   let settingsOpen = $state(false);
-  let repository = $state<{ id: string; name: string; state: "available" | "unavailable" } | null>(null);
+  let repository = $state<{ id: string; name: string; state: GrantState } | null>(null);
   /** The Versions dialog is open (a View state, never an address). */
   let versionsOpen = $state(false);
   let repositoryFailure = $state<string | null>(null);
@@ -1225,6 +1257,25 @@
         if (!connected) return;
         repositoryFailure = null;
         await loadRepository();
+      } catch (reason) {
+        repositoryFailure = reason instanceof FolderRefused && reason.reason === "notContaining" ? t("notContaining", { name: asked.name }) : t("repositoryFailed");
+      }
+    })();
+  }
+
+  /** The repository's folder is chosen again, straight from the click (it is elsewhere). */
+  function reconnectRepository() {
+    const asked = active!;
+    const prompt = projects.reconnectRepository(asked);
+    void (async () => {
+      try {
+        const result = await prompt;
+        if (result.kind === "differentName") {
+          confirming = { chosen: result.name, name: repository?.name ?? "", result, target: asked, repository: true, running: false };
+        } else if (result.kind === "available") {
+          repositoryFailure = null;
+          await loadRepository();
+        }
       } catch (reason) {
         repositoryFailure = reason instanceof FolderRefused && reason.reason === "notContaining" ? t("notContaining", { name: asked.name }) : t("repositoryFailed");
       }
@@ -2326,11 +2377,17 @@
     <p class="muted">{t("connectHint")}</p>
     <button class="primary" onclick={connectFolder}>{t("connect")}</button>
   </main>
-{:else if active.state === "unavailable"}
+{:else if active.state !== "available"}
   <main class="welcome">
-    <h1>{t("unavailable", { name: projectLabel(active) })}</h1>
-    <p>{t("unavailableText")}</p>
-    <button class="primary" onclick={reconnect}>{t("reconnect")}</button>
+    {#if active.state === "elsewhere"}
+      <h1>{t("elsewhereTitle", { name: projectLabel(active) })}</h1>
+      <p>{t("elsewhereText")}</p>
+      <button class="primary" onclick={reconnect}>{t("chooseFolder")}</button>
+    {:else}
+      <h1>{t("unavailable", { name: projectLabel(active) })}</h1>
+      <p>{t("unavailableText")}</p>
+      <button class="primary" onclick={reconnect}>{t("reconnect")}</button>
+    {/if}
     <div class="other-projects">
       {@render switcher(false)}
     </div>
@@ -2923,6 +2980,16 @@
   </dialog>
 {/if}
 
+{#if confirming}
+  <DifferentNameDialog
+    chosen={confirming.chosen}
+    name={confirming.name}
+    running={confirming.running}
+    onuse={() => void answerDifferentName(true)}
+    oncancel={() => void answerDifferentName(false)}
+  />
+{/if}
+
 {#if removing}
   {@const { project: leaving } = removing}
   <dialog use:modal aria-labelledby="remove-project-title" class="create" oncancel={(event) => { event.preventDefault(); if (!removing?.running) removing = null; }}>
@@ -2963,6 +3030,7 @@
     softBreaks={settings.softBreaks}
     visibility={settings.visibility}
     onconnectrepository={connectRepository}
+    onreconnectrepository={reconnectRepository}
     ondisconnectrepository={() => void disconnectRepository()}
     onsoftbreaks={(on) => void changeSoftBreaks(on)}
     tagNames={settings.tagNames}

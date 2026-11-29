@@ -3,7 +3,7 @@
   // and the settings shared in its .living-doc.json. It only shows and asks: View acts and keeps the values.
   // The "shared" section is a list of fields: a new shared setting adds one.
   import { currentLocale, t, tn } from "../lib/i18n.ts";
-  import type { SyncEntry } from "../lib/projects.ts";
+  import type { GrantState, SyncEntry } from "../lib/projects.ts";
   import { commitTime, repositoryPathOf, type SyncState, syncCommand } from "../lib/sync.ts";
   import { clampPeriod } from "../lib/period.ts";
   import { DEFAULT_VISIBILITY, type TreeVisibility } from "../lib/project.ts";
@@ -31,6 +31,7 @@
     tablePalette,
     ontablepalette,
     onconnectrepository,
+    onreconnectrepository,
     ondisconnectrepository,
     onsoftbreaks,
     onshown,
@@ -52,7 +53,7 @@
     /** The User changed it (on Enter or when the field is left). */
     onversionsperiod: (days: number) => void;
     /** The Project's Repository grant, null when it has none. */
-    repository: { name: string; state: "available" | "unavailable" } | null;
+    repository: { name: string; state: GrantState } | null;
     /** What went wrong the last time the repository was changed, translated. */
     failure: string | null;
     /** What `tessello sync` did for the Project, its `sync` entry and the time it was read; null without a Repository grant. */
@@ -72,6 +73,8 @@
     ontablepalette: (palette: TablePalette) => void;
     /** Opens the Host's folder prompt: called straight from the click. */
     onconnectrepository: () => void;
+    /** The repository is elsewhere: the User chooses its folder again (called straight from the click). */
+    onreconnectrepository: () => void;
     ondisconnectrepository: () => void;
     onsoftbreaks: (on: boolean) => void;
     /** The User changed the extensions shown, or restored their default. */
@@ -178,7 +181,10 @@
     {#if repository}
       <p class="repository">
         <strong>{repository.name}</strong>
-        {#if repository.state === "unavailable"}<span class="muted">{t("repositoryUnavailable")}</span>{/if}
+        {#if repository.state === "elsewhere"}
+          <span class="muted">{t("repositoryElsewhere")}</span>
+          <button type="button" onclick={onreconnectrepository}>{t("chooseRepository")}</button>
+        {:else if repository.state === "unavailable"}<span class="muted">{t("repositoryUnavailable")}</span>{/if}
       </p>
       {#if sync}
         <div class="sync">

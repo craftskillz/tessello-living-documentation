@@ -4,7 +4,7 @@ Rules every feature of the Module follows.
 
 ## Storage and Projects
 
-See ADR 0001–0003. Documents are raw Markdown files in Project folders reached through Folder grants; the on-disk format stays compatible with the original. The list of Projects, the last Active Project and the User's view preferences live in the Module's Host storage.
+See ADR 0001–0003. Documents are raw Markdown files in Project folders reached through Folder grants; the on-disk format stays compatible with the original. The list of Projects, the last Active Project and the User's view preferences live in the Module's Host storage, shared by every browser opening the same Modules folder; Folder grants are each browser's own, so a Project keeps one grant per browser and shows as **connected in another browser** where it has none, with **Choose its folder** (ADR 0013; a folder of another name than the Project's asks to confirm). The Repository grant works the same way.
 
 ## Language
 

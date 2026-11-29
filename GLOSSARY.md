@@ -17,7 +17,7 @@ The folder on disk a Project lives in, typically a code repository's `docs/`. Tw
 _Avoid_: Root, target folder, documentation directory
 
 **Folder grant**:
-The User's permission, given through the Host's own folder picker, for the Module to read and write one Project folder. Revocable; never exposes the folder's absolute path to the Module.
+The User's permission, given through the Host's own folder picker, for the Module to read and write one Project folder. Revocable; never exposes the folder's absolute path to the Module. Kept by each browser (each Chrome profile) on its own, while the list of Projects is shared through the Modules folder: a Project keeps one Folder grant per browser it was connected in (ADR 0013).
 _Avoid_: Mount, access token, folder permission (for one grant)
 
 **Repository grant**:
@@ -25,8 +25,12 @@ An optional second Folder grant of a Project, on the git repository root that co
 _Avoid_: Git config, repo link
 
 **Unavailable Project**:
-A Project whose folder is gone, moved, or no longer granted. It stays listed until the User reconnects or removes it.
+A Project whose folder is gone, moved, or whose grant in this browser waits for the User to allow it again. It stays listed until the User reconnects or removes it. One with no grant at all in this browser is a Project connected elsewhere.
 _Avoid_: Broken project, offline project
+
+**Project connected elsewhere**:
+A Project none of whose Folder grants belongs to this browser: it was connected in another browser or Chrome profile sharing the Modules folder. **Choose its folder** grants it here too; everything kept about it stays (ADR 0013).
+_Avoid_: Unavailable Project (that one has a grant here, waiting for the User), missing project
 
 **Active Project**:
 The Project currently open in the View and summarized by the Widget.

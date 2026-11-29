@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { until } from "@tessello/sdk/testing";
-import { openView, type Opened, useBrowser } from "./living-documentation.ts";
+import { openView, type Opened, useBrowser, withProject } from "./living-documentation.ts";
 
 useBrowser();
 
@@ -215,6 +215,118 @@ describe("Project settings", () => {
     await until(() => host.folders.read(docs, ".living-doc.json")?.includes('"markdownSoftBreaks": false'), "the setting on disk");
     await settings.getByRole("button", { name: "Close" }).click();
     await settings.waitFor({ state: "detached" });
+    assert.equal(page.url(), address);
+  });
+});
+
+/**
+ * A Project "docs" connected and starred in a first browser, then the View of a second one (another Test Host) that reads the first one's
+ * storage and holds none of its grants: the Project is elsewhere there (ADR 0013).
+ */
+async function inAnotherBrowser() {
+  const first = await withProject({ "a.md": "# Alpha document\n", "b.md": "# Bee document\n" });
+  await first.page.getByRole("link", { name: "b.md" }).click();
+  await first.page.getByRole("heading", { level: 1, name: "Bee document" }).waitFor();
+  await first.page.getByRole("button", { name: "Favorite", exact: true }).click();
+  const stored = async () => Object.fromEntries(await Promise.all((await first.host.storage.keys()).map(async (key) => [key, await first.host.storage.get(key)])));
+  await until(async () => JSON.stringify((await stored()).favorites ?? {}).includes("b.md"), "the favorite kept");
+  const storage = (await stored()) as NonNullable<Parameters<typeof openView>[0]>["storage"];
+  const second = await openView({ storage });
+  return { first, ...second };
+}
+
+describe("a Project connected in another browser", () => {
+  test("the unavailable screen says so; choosing a folder of the same name opens the Project with its favorites", async () => {
+    const { page, host } = await inAnotherBrowser();
+    await page.getByRole("heading", { level: 1, name: "“docs” was connected in another browser" }).waitFor();
+    await page.getByText("Its folder is granted in another browser or Chrome profile. Choose it again to open the Project here; its favorites and settings stay.").waitFor();
+    const address = page.url();
+
+    host.folders.choose(host.folders.create("docs", { "a.md": "# Alpha document\n", "b.md": "# Bee here\n" }));
+    await page.getByRole("button", { name: "Choose its folder" }).click();
+
+    await page.getByRole("navigation", { name: "Documents" }).waitFor();
+    await page.getByRole("button", { name: "Favorites", exact: true }).click();
+    await page.getByRole("dialog", { name: "Favorites" }).getByText("Bee here").waitFor();
+    assert.equal(page.url(), address);
+  });
+
+  test("a folder of another name asks first: Cancel keeps the screen, Use it opens the Project", async () => {
+    const { page, host } = await inAnotherBrowser();
+    const address = page.url();
+    host.folders.choose(host.folders.create("handbook", { "a.md": "# Alpha document\n" }));
+    await page.getByRole("button", { name: "Choose its folder" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Use this folder?" });
+    await dialog.getByText("This folder is called “handbook”; the Project's folder is called “docs”. Use it for this Project?").waitFor();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await page.getByRole("heading", { level: 1, name: "“docs” was connected in another browser" }).waitFor();
+
+    host.folders.choose(host.folders.create("handbook", { "a.md": "# Alpha document\n" }));
+    await page.getByRole("button", { name: "Choose its folder" }).click();
+    await page.getByRole("dialog", { name: "Use this folder?" }).press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await page.getByRole("heading", { level: 1, name: "“docs” was connected in another browser" }).waitFor();
+
+    host.folders.choose(host.folders.create("handbook", { "a.md": "# Alpha document\n" }));
+    await page.getByRole("button", { name: "Choose its folder" }).click();
+    await page.getByRole("dialog", { name: "Use this folder?" }).getByRole("button", { name: "Use it" }).click();
+    await page.getByRole("navigation", { name: "Documents" }).waitFor();
+    assert.equal(page.url(), address);
+  });
+
+  test("the switcher marks it In another browser, with Choose its folder, among available Projects", async () => {
+    const { page, host } = await inAnotherBrowser();
+    const address = page.url();
+    host.folders.choose(host.folders.create("beta", { "b.md": "# Beta document\n" }));
+    let menu = await openSwitcher({ page } as Opened);
+    await menu.getByRole("button", { name: "Connect a folder" }).click();
+    await page.getByRole("heading", { level: 1, name: "Beta document" }).waitFor();
+
+    menu = await openSwitcher({ page } as Opened);
+    await menu.getByText("In another browser", { exact: true }).waitFor();
+    host.folders.choose(host.folders.create("docs", { "a.md": "# Alpha document\n" }));
+    await menu.getByRole("button", { name: "Choose the folder of docs" }).click();
+    await page.getByRole("heading", { level: 1, name: "Alpha document" }).waitFor();
+    assert.equal(page.url(), address);
+  });
+});
+
+describe("a repository connected in another browser", () => {
+  test("Project settings show it elsewhere; Choose it asks for the folder, refusing one that does not hold the Project", async () => {
+    const first = await openView();
+    const repo = first.host.folders.create("repo", { "docs/a.md": "# A\n", "src/main.ts": "" });
+    first.host.folders.choose(first.host.folders.inside(repo, "docs"));
+    await first.page.getByRole("button", { name: "Connect a folder" }).click();
+    await first.page.getByRole("heading", { level: 1, name: "A" }).waitFor();
+    const settings1 = await (async () => {
+      await (await openSwitcher(first)).getByRole("button", { name: "Project settings…" }).click();
+      return first.page.getByRole("dialog", { name: "Project settings" });
+    })();
+    first.host.folders.choose(repo);
+    await settings1.getByRole("button", { name: "Connect repository" }).click();
+    await settings1.getByRole("button", { name: "Disconnect" }).waitFor();
+    const storage = Object.fromEntries(await Promise.all((await first.host.storage.keys()).map(async (key) => [key, await first.host.storage.get(key)])));
+
+    const second = await openView({ storage: storage as never });
+    const { page, host } = second;
+    const address = page.url();
+    const repo2 = host.folders.create("repo", { "docs/a.md": "# A\n", "src/main.ts": "" });
+    host.folders.choose(host.folders.inside(repo2, "docs"));
+    await page.getByRole("button", { name: "Choose its folder" }).click();
+    await page.getByRole("heading", { level: 1, name: "A" }).waitFor();
+    await (await openSwitcher(second)).getByRole("button", { name: "Project settings…" }).click();
+    const settings = page.getByRole("dialog", { name: "Project settings" });
+    await settings.getByText("(in another browser)").waitFor();
+
+    host.folders.choose(host.folders.create("apart", {}));
+    await settings.getByRole("button", { name: "Choose it" }).click();
+    await settings.getByRole("alert").getByText("This folder does not contain the Project folder “docs”. Choose the root of the repository that holds it.").waitFor();
+
+    host.folders.choose(repo2);
+    await settings.getByRole("button", { name: "Choose it" }).click();
+    await settings.getByText("(in another browser)").waitFor({ state: "detached" });
     assert.equal(page.url(), address);
   });
 });

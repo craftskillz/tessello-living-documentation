@@ -412,6 +412,16 @@ describe("the Widget", () => {
     await page.getByRole("list").getByRole("button", { name: "Bee" }).waitFor();
   });
 
+  test("a Project connected in another browser sends to the View, with no Reconnect button", async () => {
+    const first = await withProject(files);
+    const storage = Object.fromEntries(await Promise.all((await first.host.storage.keys()).map(async (key) => [key, await first.host.storage.get(key)])));
+    const other = await openView({ storage: storage as never });
+    const { page } = await openWidget(other.host);
+
+    await page.getByText("Connected in another browser: open the View to choose its folder.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Reconnect" }).count(), 0);
+  });
+
   test("it speaks French", async () => {
     const opened = await withProject(files, { locale: "fr" });
     const { page } = await openWidget(opened.host);

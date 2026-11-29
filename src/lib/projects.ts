@@ -2,7 +2,7 @@
 // opened in each, kept in the Module's storage; and Projects the browser waits to allow again (Unavailable Project).
 
 import { clampPeriod } from "./period.ts";
-import { type ConnectedModule, type Folder, type Json, TesselloError } from "@tessello/sdk";
+import { type ConnectedModule, type Folder, type FolderState, type Json, TesselloError } from "@tessello/sdk";
 import { parseDocument } from "./document.ts";
 import { type LabelFilter, NO_LABEL_FILTER } from "./labels.ts";
 import { NotFound, openProject, type Project, type TreeEntry } from "./project.ts";
@@ -58,10 +58,18 @@ export interface SyncEntry {
   location?: string;
 }
 
+/** How a Project's folder stands in this browser (ADR 0013): `unavailable` after a browser restart, until the User reconnects it; `elsewhere` when none of its grants is one of this browser's. */
+export type GrantState = "available" | "unavailable" | "elsewhere";
+
 export interface ListedProject extends ProjectInfo {
-  /** `unavailable` after a browser restart, until the User reconnects it. */
-  state: "available" | "unavailable";
+  state: GrantState;
 }
+
+/** What a reconnection came to. `differentName`: the folder chosen is not called like the Project's folder; the Host already granted it, nothing is kept until `keep()`; `drop()` gives it back. */
+export type ReconnectResult =
+  | { kind: "available" }
+  | { kind: "notAvailable" }
+  | { kind: "differentName"; name: string; keep(): Promise<void>; drop(): Promise<void> };
 
 /** What the Tree shows for each Document: its file name or its displayed title. */
 export type TreeLabels = "name" | "title";
@@ -119,7 +127,7 @@ export interface Projects {
   list(): Promise<ListedProject[]>;
   active(): Promise<ProjectInfo | null>;
   setActive(project: ProjectInfo): Promise<void>;
-  /** The Project, whose renames, moves and deletes also update its favorites. */
+  /** The Project, whose renames, moves and deletes also update its favorites. Synchronous: it uses the folder of the Project in this browser as last read, so read `list()` or `active()` before. */
   open(project: ProjectInfo): Project;
   /** The Project's favorites in the User's order, each with the Document's current title (the kept one when unreadable). Seeds them once from `.living-doc.json`. */
   favorites(project: ProjectInfo): Promise<Favorite[]>;
@@ -135,8 +143,15 @@ export interface Projects {
   setLocation(project: ProjectInfo, location: string): Promise<ProjectInfo>;
   /** Keeps how many days back Versions looks when it opens, brought into 1–3650 (a non-number keeps the default). Resolves with the Project as kept. */
   setVersionsPeriod(project: ProjectInfo, days: number): Promise<ProjectInfo>;
-  /** Asks the User to allow the folder again (call it from their click); true when it is available. */
-  reconnect(project: ProjectInfo): Promise<boolean>;
+  /**
+   * Asks the User for the Project's folder in this browser (call it from their click: nothing is awaited before the Host's prompt).
+   * Precondition: `list()` or `active()` was read once, which tells which of the Project's grants are this browser's. A grant listed here
+   * waiting for the User is allowed again; a Project `elsewhere` gets the Host's picker, refusing a folder that overlaps another Project's
+   * (`FolderRefused`). A new grant is kept in the Project's `grants`; a folder of another name waits for `keep()` or `drop()`.
+   */
+  reconnect(project: ProjectInfo): Promise<ReconnectResult>;
+  /** The same for the Project's Repository grant (call it from the User's click, after `list()` or `active()`); a new folder must hold the Project's folder here (`FolderRefused("notContaining")`). */
+  reconnectRepository(project: ProjectInfo): Promise<ReconnectResult>;
   /** The Project's label filter; empty (no pattern, no replacement) when none was kept or the kept one is malformed. */
   labelFilter(project: ProjectInfo): Promise<LabelFilter>;
   /** Keeps `filter` as the Project's label filter (the caller validates the pattern); resolves with what is kept. */
@@ -144,7 +159,7 @@ export interface Projects {
   /** Asks the User for the git repository holding the Project folder (call it from their click, before anything is awaited) and keeps it as the Project's Repository grant, replacing a previous one; null if they cancel. Rejects with `FolderRefused` when the folder does not hold the Project folder. */
   connectRepository(project: ProjectInfo): Promise<RepositoryInfo | null>;
   /** The Project's Repository grant, `unavailable` until the User allows it again after a browser restart; null when it has none. */
-  repository(project: ProjectInfo): Promise<(RepositoryInfo & { state: "available" | "unavailable" }) | null>;
+  repository(project: ProjectInfo): Promise<(RepositoryInfo & { state: GrantState }) | null>;
   /** The Project's entry of the key `sync`, null when it has none. */
   syncEntry(project: ProjectInfo): Promise<SyncEntry | null>;
   /** Records where Versions found the Project folder in its repository ("" for the repository itself) in its `sync` entry, creating the entry from its Repository grant; does nothing without a grant. */
@@ -178,8 +193,16 @@ const LABEL_FILTERS_KEY = "labelFilters";
 // The Projects with a Repository grant, read by `tessello sync --living-documentation` in the CLI: a format change must update both repositories.
 const SYNC_KEY = "sync";
 
+/** `grants`: the id of every grant of the folder, made in any browser; `id` is always one of them (ADR 0013). */
 interface StoredProject extends ProjectInfo {
-  repository?: RepositoryInfo;
+  grants: string[];
+  repository?: RepositoryInfo & { grants: string[] };
+}
+
+/** The kept grants, deduplicated, `id` always among them (first when absent); `[id]` when none were kept. */
+function readGrants(value: Json | undefined, id: string): string[] {
+  const kept = Array.isArray(value) ? value.filter((each): each is string => typeof each === "string") : [];
+  return [...new Set(kept.includes(id) ? kept : [id, ...kept])];
 }
 
 interface Stored {
@@ -197,12 +220,15 @@ function readStored(value: Json): Stored {
               {
                 id: each.id,
                 name: each.name,
+                grants: readGrants(each.grants, each.id),
                 ...(typeof each.displayName === "string" && each.displayName.trim() !== "" && { displayName: each.displayName }),
                 ...(typeof each.location === "string" && each.location.trim() !== "" && { location: each.location }),
                 ...(typeof each.versionsPeriod === "number" && { versionsPeriod: clampPeriod(each.versionsPeriod) }),
                 ...(isObject(each.repository) &&
                   typeof each.repository.id === "string" &&
-                  typeof each.repository.name === "string" && { repository: { id: each.repository.id, name: each.repository.name } }),
+                  typeof each.repository.name === "string" && {
+                    repository: { id: each.repository.id, name: each.repository.name, grants: readGrants(each.repository.grants, each.repository.id) },
+                  }),
               },
             ]
           : [],
@@ -284,8 +310,6 @@ export const clampSidebarWidth = (width: number) => clampWidth(width, SIDEBAR_WI
 /** A width kept within its bounds, in whole pixels. */
 export const clampWidth = (width: number, bounds: { min: number; max: number }) => Math.min(bounds.max, Math.max(bounds.min, Math.round(width)));
 
-const folderOf = (project: ProjectInfo): Folder => ({ id: project.id, name: project.name });
-
 /** What the View is given of a kept Project: no repository. */
 const infoOf = (project: StoredProject): ProjectInfo => ({
   id: project.id,
@@ -356,30 +380,77 @@ function firstDocument(entries: TreeEntry[]): string | null {
 }
 
 export function createProjects(module: ConnectedModule): Projects {
-  // The Project folders last read or written: connect() must send its request straight from the User's click (ADR 0022),
-  // so it cannot read the storage first.
-  let projectFolders: Folder[] = [];
-  // The same Projects, to name the one an overlapping folder clashes with.
-  let known: ProjectInfo[] = [];
+  // The Projects last read or written: connect() and reconnect() must send their request straight from the User's click (ADR 0022),
+  // so they cannot read the storage first.
+  let known: StoredProject[] = [];
+  // The grants the Host lists, so this browser's, as last read (`refreshHere`); open() is synchronous and needs them too.
+  // Until the first read, a Project is taken to be granted by its first grant.
+  let here: Map<string, FolderState> | null = null;
   const read = async () => {
     const stored = readStored(await module.storage.get(KEY));
-    projectFolders = stored.projects.map(folderOf);
-    known = stored.projects.map(infoOf);
+    known = stored.projects;
     return stored;
   };
+  const refreshHere = async () => {
+    here = new Map((await module.folders.list()).map((folder) => [folder.id, folder.state]));
+  };
+  // Grants are written only when there is more than the id, so a storage nobody shared stays as it was.
+  const keptGrants = (id: string, grants: string[]): { grants?: string[] } => (grants.length === 1 && grants[0] === id ? {} : { grants: [...grants] });
   const write = async (stored: Stored) => {
-    await module.storage.set(KEY, { ...stored, projects: stored.projects.map((project) => ({ ...project, ...(project.repository && { repository: { ...project.repository } }) })) });
-    projectFolders = stored.projects.map(folderOf);
-    known = stored.projects.map(infoOf);
+    await module.storage.set(KEY, {
+      ...stored,
+      projects: stored.projects.map(({ grants, repository, ...project }) => ({
+        ...project,
+        ...keptGrants(project.id, grants),
+        ...(repository && { repository: { id: repository.id, name: repository.name, ...keptGrants(repository.id, repository.grants) } }),
+      })),
+    });
+    known = stored.projects;
   };
 
-  /** Gives the folder back unless a Project still has it as its folder or its repository; already given back is fine. */
-  async function releaseUnused(stored: Stored, folder: Folder) {
-    if (stored.projects.some((each) => each.id === folder.id || each.repository?.id === folder.id)) return;
-    await module.folders.release(folder).catch((error: unknown) => {
+  /** The grant of `grants` this browser uses: the first one listed here and granted, else the first listed here; null when none is listed (elsewhere). */
+  const grantHere = (grants: string[]) => {
+    if (here === null) return grants[0] ?? null;
+    const listed = grants.filter((id) => here!.has(id));
+    return listed.find((id) => here!.get(id) === "granted") ?? listed[0] ?? null;
+  };
+  const stateOf = (grants: string[]): GrantState => {
+    const id = grantHere(grants);
+    return id === null ? "elsewhere" : here?.get(id) === "granted" ? "available" : "unavailable";
+  };
+  /** The Project's folder in this browser; its id when none of its grants is listed here (the Host will refuse it). */
+  const folderHere = (project: { id: string; name: string; grants?: string[] }): Folder => {
+    const grants = project.grants ?? known.find((each) => each.id === project.id)?.grants ?? [project.id];
+    return { id: grantHere(grants) ?? project.id, name: project.name };
+  };
+  /** The folders of the Projects in this browser, except `except`'s; those elsewhere have none. */
+  const foldersHere = (except?: string): Folder[] =>
+    known.flatMap((each) => {
+      const id = grantHere(each.grants);
+      return id === null || each.id === except ? [] : [{ id, name: each.name }];
+    });
+  const refusedOverlap = (error: unknown): never => {
+    if (error instanceof TesselloError && error.code === "overlapping") {
+      const clash = known.find((each) => each.grants.includes(error.folder as string));
+      throw new FolderRefused("overlapping", clash && infoOf(clash));
+    }
+    throw error;
+  };
+  const releaseQuietly = (folder: Folder) =>
+    module.folders.release(folder).catch((error: unknown) => {
       // Already given back, as from the Host's About screen.
       if (!(error instanceof TesselloError && error.code === "not_found")) throw error;
     });
+
+  /** Gives the folder back unless a Project still has it as its folder or its repository, in any of their grants; already given back is fine. */
+  async function releaseUnused(stored: Stored, folder: Folder) {
+    if (stored.projects.some((each) => each.grants.includes(folder.id) || each.repository?.grants.includes(folder.id))) return;
+    await releaseQuietly(folder);
+  }
+
+  /** The folder grants `grants` of a forgotten folder that this browser holds. */
+  async function releaseHere(stored: Stored, name: string, grants: string[]) {
+    for (const id of grants) if (here?.has(id)) await releaseUnused(stored, { id, name });
   }
 
   const readSyncEntries = async () => readSync(await module.storage.get(SYNC_KEY));
@@ -431,7 +502,7 @@ export function createProjects(module: ConnectedModule): Projects {
     const all = await readAllFavorites();
     const kept = all[project.id];
     if (kept) return kept;
-    const file = await openProject(module, folderOf(project)).read(".living-doc.json").catch((error: unknown) => {
+    const file = await openProject(module, folderHere(project)).read(".living-doc.json").catch((error: unknown) => {
       if (error instanceof NotFound) return null;
       throw error;
     });
@@ -450,6 +521,35 @@ export function createProjects(module: ConnectedModule): Projects {
     all[project.id] = normalizedFavorites(change(entries));
     await writeFavorites(all);
     return all[project.id]!;
+  }
+
+  /**
+   * A folder the Host just granted for a Project (or its repository) that had none in this browser: kept in its `grants` when its name is the
+   * expected one, else left to the User's decision. `grantsOf` finds the list to extend in the freshly read storage.
+   */
+  async function adopted(folder: Folder, name: string, grantsOf: (stored: Stored) => Promise<string[] | undefined>): Promise<ReconnectResult> {
+    const keep = async () => {
+      const stored = await read();
+      const grants = await grantsOf(stored);
+      if (!grants) return false;
+      if (!grants.includes(folder.id)) grants.push(folder.id);
+      await write(stored);
+      return true;
+    };
+    if (folder.name === name) {
+      if (await keep()) return { kind: "available" };
+      await releaseQuietly(folder);
+      return { kind: "notAvailable" };
+    }
+    return {
+      kind: "differentName",
+      name: folder.name,
+      keep: async () => void (await keep()),
+      drop: async () => {
+        await releaseQuietly(folder);
+        here?.delete(folder.id);
+      },
+    };
   }
 
   const readReading = async () => readReadingPreferences(await module.storage.get(READING_KEY));
@@ -499,28 +599,22 @@ export function createProjects(module: ConnectedModule): Projects {
     },
     async connect() {
       // Nothing awaited before the request: it must leave from the User's click.
-      const mustNotOverlap = projectFolders;
-      const listed = known;
-      const folder = await module.folders.request({ mustNotOverlap }).catch((error: unknown) => {
-        if (error instanceof TesselloError && error.code === "overlapping") {
-          const clash = listed.find((each) => each.id === error.folder);
-          throw new FolderRefused("overlapping", clash);
-        }
-        throw error;
-      });
+      const folder = await module.folders.request({ mustNotOverlap: foldersHere() }).catch(refusedOverlap);
       if (!folder) return null;
       const stored = await read();
       const project = { id: folder.id, name: folder.name };
-      if (!stored.projects.some((each) => each.id === project.id)) stored.projects.push(project);
+      if (!stored.projects.some((each) => each.id === project.id)) stored.projects.push({ ...project, grants: [project.id] });
       stored.active = project.id;
       await write(stored);
+      here?.set(folder.id, "granted");
       return project;
     },
     async list() {
-      const states = new Map((await module.folders.list()).map((folder) => [folder.id, folder.state]));
-      return (await read()).projects.map((project) => ({ ...infoOf(project), state: states.get(project.id) === "granted" ? "available" : "unavailable" }));
+      await refreshHere();
+      return (await read()).projects.map((project) => ({ ...infoOf(project), state: stateOf(project.grants) }));
     },
     async active() {
+      await refreshHere();
       const stored = await read();
       const active = stored.projects.find((project) => project.id === stored.active);
       return active ? infoOf(active) : null;
@@ -531,7 +625,7 @@ export function createProjects(module: ConnectedModule): Projects {
       await write(stored);
     },
     open(project) {
-      const opened = openProject(module, folderOf(project));
+      const opened = openProject(module, folderHere(project));
       const moved = (from: string, to: string) =>
         changeFavorites(project, (entries) => entries.map((entry) => ({ ...entry, path: mapped(entry.path, from, to) ?? entry.path })));
       return {
@@ -553,7 +647,9 @@ export function createProjects(module: ConnectedModule): Projects {
       };
     },
     async favorites(project) {
-      const opened = openProject(module, folderOf(project));
+      // The grants here as `list()` or `active()` last read them, as `open`: favorites are read at every change of the Project.
+      await read();
+      const opened = openProject(module, folderHere(project));
       return Promise.all(
         (await keptFavorites(project)).map(async (entry) => {
           try {
@@ -574,14 +670,15 @@ export function createProjects(module: ConnectedModule): Projects {
     },
     async startDocument(project) {
       // Hidden Documents too: a hidden favorite or last Document still exists. The first Document is a shown one.
-      const tree = await openProject(module, folderOf(project)).tree({ hidden: true });
+      await refreshHere();
       const last = (await read()).lastOpened[project.id];
+      const tree = await openProject(module, folderHere(project)).tree({ hidden: true });
       const exists = (path: string | undefined, entries: TreeEntry[] = tree): boolean =>
         entries.some((entry) => (entry.kind === "document" ? entry.path === path : entry.kind === "folder" && exists(path, entry.children)));
       if (last !== undefined && exists(last)) return last;
       // A favorite that is not a Document of the Tree counts as missing.
       const top = (await keptFavorites(project)).find((entry) => exists(entry.path));
-      return top?.path ?? firstDocument(await openProject(module, folderOf(project)).tree());
+      return top?.path ?? firstDocument(await openProject(module, folderHere(project)).tree());
     },
     setDisplayName: (project, displayName) => keepText(project, "displayName", displayName, MAX_DISPLAY_NAME),
     async setLocation(project, location) {
@@ -600,10 +697,33 @@ export function createProjects(module: ConnectedModule): Projects {
       return infoOf(kept);
     },
     async reconnect(project) {
-      return (await module.folders.reconnect(folderOf(project))) === "granted";
+      // Nothing awaited before the Host's prompt: it must leave from the User's click.
+      const grants = known.find((each) => each.id === project.id)?.grants ?? [project.id];
+      const listed = grantHere(grants);
+      if (listed !== null) return (await module.folders.reconnect({ id: listed, name: project.name })) === "granted" ? { kind: "available" } : { kind: "notAvailable" };
+      const folder = await module.folders.request({ mustNotOverlap: foldersHere(project.id) }).catch(refusedOverlap);
+      if (!folder) return { kind: "notAvailable" };
+      here?.set(folder.id, "granted");
+      return adopted(folder, project.name, async (stored) => stored.projects.find((each) => each.id === project.id)?.grants);
+    },
+    async reconnectRepository(project) {
+      const repository = known.find((each) => each.id === project.id)?.repository;
+      if (!repository) return { kind: "notAvailable" };
+      const { grants, name } = repository;
+      const listed = grantHere(grants);
+      if (listed !== null) return (await module.folders.reconnect({ id: listed, name })) === "granted" ? { kind: "available" } : { kind: "notAvailable" };
+      const folder = await module.folders
+        .request({ mustContain: folderHere(project) })
+        .catch((error: unknown) => {
+          if (error instanceof TesselloError && error.code === "not_containing") throw new FolderRefused("notContaining");
+          throw error;
+        });
+      if (!folder) return { kind: "notAvailable" };
+      here?.set(folder.id, "granted");
+      return adopted(folder, name, async (stored) => stored.projects.find((each) => each.id === project.id)?.repository?.grants);
     },
     async connectRepository(project) {
-      const folder = await module.folders.request({ mustContain: folderOf(project) }).catch((error: unknown) => {
+      const folder = await module.folders.request({ mustContain: folderHere(project) }).catch((error: unknown) => {
         if (error instanceof TesselloError && error.code === "not_containing") throw new FolderRefused("notContaining");
         throw error;
       });
@@ -612,19 +732,22 @@ export function createProjects(module: ConnectedModule): Projects {
       const kept = stored.projects.find((each) => each.id === project.id);
       if (!kept) return { id: folder.id, name: folder.name };
       const previous = kept.repository;
-      kept.repository = { id: folder.id, name: folder.name };
+      // The same repository, as this browser or another granted it before: it keeps its id.
+      const same = previous?.grants.includes(folder.id) === true;
+      kept.repository = same ? previous! : { id: folder.id, name: folder.name, grants: [folder.id] };
       await write(stored);
+      await refreshHere();
       // The known path stays only for the same repository; the Project folder itself lies at "".
-      const known = previous?.id === folder.id ? (await readSyncEntries()).find((each) => each.id === kept.id)?.path : undefined;
-      await putSync(kept, folder.id === kept.id ? "" : known);
-      if (previous && previous.id !== folder.id) await releaseUnused(stored, previous);
-      return { ...kept.repository };
+      const knownPath = same ? (await readSyncEntries()).find((each) => each.id === kept.id)?.path : undefined;
+      await putSync(kept, kept.grants.includes(folder.id) ? "" : knownPath);
+      if (previous && !same) await releaseHere(stored, previous.name, previous.grants);
+      return { id: kept.repository.id, name: kept.repository.name };
     },
     async repository(project) {
+      await refreshHere();
       const kept = (await read()).projects.find((each) => each.id === project.id)?.repository;
       if (!kept) return null;
-      const states = new Map((await module.folders.list()).map((folder) => [folder.id, folder.state]));
-      return { id: kept.id, name: kept.name, state: states.get(kept.id) === "granted" ? "available" : "unavailable" };
+      return { id: kept.id, name: kept.name, state: stateOf(kept.grants) };
     },
     async syncEntry(project) {
       return (await readSyncEntries()).find((each) => each.id === project.id) ?? null;
@@ -641,18 +764,22 @@ export function createProjects(module: ConnectedModule): Projects {
       delete kept.repository;
       await write(stored);
       await dropSync(kept.id);
-      await releaseUnused(stored, previous);
+      await refreshHere();
+      await releaseHere(stored, previous.name, previous.grants);
     },
     async remove(project) {
       const stored = await read();
-      const repository = stored.projects.find((each) => each.id === project.id)?.repository;
+      const removed = stored.projects.find((each) => each.id === project.id);
       stored.projects = stored.projects.filter((each) => each.id !== project.id);
       if (stored.active === project.id) stored.active = null;
       delete stored.lastOpened[project.id];
       await write(stored);
       await dropSync(project.id);
-      await releaseUnused(stored, folderOf(project));
-      if (repository) await releaseUnused(stored, repository);
+      await refreshHere();
+      if (removed) {
+        await releaseHere(stored, removed.name, removed.grants);
+        if (removed.repository) await releaseHere(stored, removed.repository.name, removed.repository.grants);
+      }
       const favorites = await readAllFavorites();
       delete favorites[project.id];
       await writeFavorites(favorites);

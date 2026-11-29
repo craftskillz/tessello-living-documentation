@@ -71,11 +71,14 @@
               type="button"
               class="title"
               aria-current={project.id === active.id ? "true" : undefined}
-              disabled={project.state === "unavailable"}
+              disabled={project.state !== "available"}
               title={project.location ?? (project.displayName ? project.name : undefined)}
               onclick={() => choose(() => onswitch(project))}>{projectLabel(project)}</button
             >
-            {#if project.state === "unavailable"}
+            {#if project.state === "elsewhere"}
+              <span class="badge">{t("projectElsewhere")}</span>
+              <button type="button" aria-label={t("chooseFolderOf", { name: projectLabel(project) })} onclick={() => choose(() => onreconnect(project))}>{t("chooseFolder")}</button>
+            {:else if project.state === "unavailable"}
               <span class="badge">{t("projectUnavailable")}</span>
               <button type="button" aria-label={t("reconnectProject", { name: projectLabel(project) })} onclick={() => choose(() => onreconnect(project))}>{t("reconnect")}</button>
             {/if}

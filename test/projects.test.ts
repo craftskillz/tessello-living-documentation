@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { connect } from "@tessello/sdk";
 import { createTestHost, type TestHostOptions } from "@tessello/sdk/testing";
-import { createProjects, FolderRefused } from "../src/lib/projects.ts";
+import { createProjects, FolderRefused, type ReconnectResult } from "../src/lib/projects.ts";
 
 const MODULE = { id: "@craftskillz/living-documentation", version: "0.0.1" };
 
@@ -227,7 +227,7 @@ describe("after a browser restart", () => {
     const projects = await projectsOf(host);
 
     assert.deepEqual(await projects.list(), [{ ...project, state: "unavailable" }]);
-    assert.equal(await projects.reconnect(project), true);
+    assert.deepEqual(await projects.reconnect(project), { kind: "available" });
     assert.deepEqual(await projects.list(), [{ ...project, state: "available" }]);
   });
 });
@@ -795,5 +795,232 @@ describe("reading voices and speed", () => {
       { voices: { en: "Samantha" }, rate: 2 },
     );
     assert.equal((await (await projectsOf(hostOf({ storage: { reading: { rate: 0.1 } } }))).readingPreferences()).rate, 0.75);
+  });
+});
+
+describe("a Project in another browser", () => {
+  type Host = ReturnType<typeof hostOf>;
+
+  /** What browser B starts with: the Module's storage as browser A left it, but none of A's grants. */
+  async function copyStorage(from: Host, to: Host) {
+    for (const key of await to.storage.keys()) await to.storage.delete(key);
+    for (const key of await from.storage.keys()) {
+      const value = await from.storage.get(key);
+      if (value !== null) await to.storage.set(key, value);
+    }
+  }
+
+  /** A Project `docs` connected in browser A, with a favorite and a label filter; browser B reads A's storage. */
+  async function twoBrowsers() {
+    const a = hostOf();
+    a.folders.choose(a.folders.create("docs", { "a.md": "# Title A", "b.md": "# B" }));
+    const projectsA = await projectsOf(a);
+    const project = (await projectsA.connect())!;
+    await projectsA.setFavorites(project, [{ path: "b.md", title: "B" }]);
+    await projectsA.setLabelFilter(project, { pattern: "x", replacement: "y" });
+    await projectsA.opened(project, "b.md");
+    const b = hostOf();
+    await copyStorage(a, b);
+    return { a, b, project, projectsA, projectsB: await projectsOf(b) };
+  }
+
+  const rawProject = async (host: Host) => ((await host.storage.get("projects")) as { projects: Record<string, unknown>[] }).projects[0]!;
+
+  test("is elsewhere, and reconnecting it needs the picker", async () => {
+    const { project, projectsB } = await twoBrowsers();
+
+    assert.deepEqual(await projectsB.list(), [{ ...project, state: "elsewhere" }]);
+  });
+
+  test("a folder of the same name makes it available, with its favorites, label filter and Documents", async () => {
+    const { b, project, projectsB } = await twoBrowsers();
+    await projectsB.list();
+    b.folders.choose(b.folders.create("docs", { "a.md": "# Title B", "b.md": "# B in B" }));
+
+    const result = await projectsB.reconnect(project);
+
+    assert.deepEqual(result, { kind: "available" });
+    const [listed] = await projectsB.list();
+    assert.deepEqual(listed, { ...project, state: "available" });
+    assert.equal(((await rawProject(b)).grants as string[]).length, 2);
+    assert.equal(((await rawProject(b)).grants as string[])[0], project.id);
+    assert.deepEqual(await projectsB.favorites(project), [{ path: "b.md", title: "B in B", missing: false }]);
+    assert.deepEqual(await projectsB.labelFilter(project), { pattern: "x", replacement: "y" });
+    assert.equal(await projectsB.startDocument(project), "b.md");
+    assert.equal((await projectsB.open(project).read("a.md")).text, "# Title B");
+  });
+
+  test("back in browser A it is still available, with its first grant and the same id", async () => {
+    const { a, b, project, projectsB } = await twoBrowsers();
+    await projectsB.list();
+    b.folders.choose(b.folders.create("docs"));
+    await projectsB.reconnect(project);
+    await copyStorage(b, a);
+
+    const projectsA = await projectsOf(a);
+
+    assert.deepEqual(await projectsA.list(), [{ ...project, state: "available" }]);
+    assert.equal((await projectsA.open(project).read("a.md")).text, "# Title A");
+  });
+
+  test("a storage without grants reads as before", async () => {
+    const { a, project } = await twoBrowsers();
+    assert.equal((await rawProject(a)).grants, undefined);
+
+    assert.deepEqual(await (await projectsOf(a)).list(), [{ ...project, state: "available" }]);
+  });
+
+  test("a folder of another name is granted, then kept by keep() or given back by drop()", async () => {
+    const { b, project, projectsB } = await twoBrowsers();
+    await projectsB.list();
+    b.folders.choose(b.folders.create("handbook"));
+
+    const result = (await projectsB.reconnect(project)) as Extract<ReconnectResult, { kind: "differentName" }>;
+
+    assert.equal(result.kind, "differentName");
+    assert.equal(result.name, "handbook");
+    assert.equal((await rawProject(b)).grants, undefined);
+    assert.deepEqual((await projectsB.list())[0]?.state, "elsewhere");
+
+    await result.drop();
+    assert.deepEqual((await (await projectsOf(b)).list())[0]?.state, "elsewhere");
+    assert.equal((await rawProject(b)).grants, undefined);
+
+    b.folders.choose(b.folders.create("handbook"));
+    const again = (await projectsB.reconnect(project)) as Extract<ReconnectResult, { kind: "differentName" }>;
+    await again.keep();
+    assert.equal((await projectsB.list())[0]?.state, "available");
+    assert.equal(((await rawProject(b)).grants as string[]).length, 2);
+  });
+
+  test("a cancelled picker keeps nothing", async () => {
+    const { b, project, projectsB } = await twoBrowsers();
+    await projectsB.list();
+    b.folders.choose(null);
+
+    assert.deepEqual(await projectsB.reconnect(project), { kind: "notAvailable" });
+    assert.equal((await rawProject(b)).grants, undefined);
+  });
+
+  test("a folder overlapping another Project's here is refused", async () => {
+    const { b, project, projectsB } = await twoBrowsers();
+    const shop = b.folders.create("shop", { "docs/a.md": "a" });
+    b.folders.choose(shop);
+    const other = (await projectsB.connect())!;
+    b.folders.choose(b.folders.inside(shop, "docs"));
+    await projectsB.list();
+
+    const refused = await projectsB.reconnect(project).catch((error: unknown) => error);
+
+    assert.ok(refused instanceof FolderRefused);
+    assert.equal(refused.reason, "overlapping");
+    assert.equal(refused.project?.id, other.id);
+  });
+
+  test("an allowed-again grant listed here is reconnected, not asked again", async () => {
+    const { b, project, projectsB } = await twoBrowsers();
+    await projectsB.list();
+    b.folders.choose(b.folders.create("docs"));
+    await projectsB.reconnect(project);
+    b.folders.restart();
+    const next = await projectsOf(b);
+    assert.equal((await next.list())[0]?.state, "unavailable");
+
+    assert.deepEqual(await next.reconnect(project), { kind: "available" });
+  });
+
+  test("removing it releases only this browser's grants and forgets the Project", async () => {
+    const { a, b, project, projectsB } = await twoBrowsers();
+    await projectsB.list();
+    b.folders.choose(b.folders.create("docs"));
+    await projectsB.reconnect(project);
+    const connectedB = await (await projectsOf(b)).list();
+    assert.equal(connectedB.length, 1);
+
+    await projectsB.remove(project);
+
+    assert.deepEqual(await projectsB.list(), []);
+    assert.equal((await b.storage.get("projects") as { projects: unknown[] }).projects.length, 0);
+    assert.equal((await a.storage.keys()).length > 0, true);
+    const module = await connect({ transport: b.mount({ surface: "view" }).transport });
+    assert.deepEqual(await module.folders.list(), []);
+  });
+
+  test("removing an elsewhere Project releases nothing and does not fail", async () => {
+    const { b, project, projectsB } = await twoBrowsers();
+    await projectsB.list();
+
+    await projectsB.remove(project);
+
+    assert.deepEqual(await projectsB.list(), []);
+  });
+
+  test("its repository is elsewhere too, and is reconnected with a folder holding the Project's", async () => {
+    const a = hostOf();
+    const shopA = a.folders.create("shop", { "docs/a.md": "a", ".git/HEAD": "ref" });
+    a.folders.choose(a.folders.inside(shopA, "docs"));
+    const projectsA = await projectsOf(a);
+    const project = (await projectsA.connect())!;
+    a.folders.choose(shopA);
+    const repository = (await projectsA.connectRepository(project))!;
+    const b = hostOf();
+    await copyStorage(a, b);
+    const projectsB = await projectsOf(b);
+    assert.equal((await projectsB.list())[0]?.state, "elsewhere");
+    const shopB = b.folders.create("shop", { "docs/a.md": "a", ".git/HEAD": "ref" });
+    b.folders.choose(b.folders.inside(shopB, "docs"));
+    await projectsB.reconnect(project);
+    assert.equal((await projectsB.repository(project))?.state, "elsewhere");
+
+    b.folders.choose(b.folders.create("elsewhere"));
+    const refused = await projectsB.reconnectRepository(project).catch((error: unknown) => error);
+    assert.ok(refused instanceof FolderRefused && refused.reason === "notContaining");
+
+    b.folders.choose(shopB);
+    assert.deepEqual(await projectsB.reconnectRepository(project), { kind: "available" });
+    assert.deepEqual(await projectsB.repository(project), { ...repository, state: "available" });
+    assert.equal(((await rawProject(b)).repository as { grants: string[] }).grants.length, 2);
+  });
+
+  test("a folder still named in another Project's grants is not released", async () => {
+    const host = hostOf();
+    const shop = host.folders.create("shop", { "docs/a.md": "a", "handbook/b.md": "b", ".git/HEAD": "ref" });
+    host.folders.choose(host.folders.inside(shop, "docs"));
+    const projects = await projectsOf(host);
+    const first = (await projects.connect())!;
+    host.folders.choose(host.folders.inside(shop, "handbook"));
+    const second = (await projects.connect())!;
+    host.folders.choose(shop);
+    await projects.connectRepository(first);
+    host.folders.choose(shop);
+    await projects.connectRepository(second);
+    const module = await connect({ transport: host.mount({ surface: "view" }).transport });
+
+    await projects.disconnectRepository(first);
+    assert.equal((await module.folders.list()).length, 3);
+    // A grant of the second Project held as the first's other grant stays too.
+    await projects.remove(first);
+    assert.equal((await module.folders.list()).length, 2);
+  });
+
+  test("its sync entry keeps its id when it is reconnected here", async () => {
+    const a = hostOf();
+    const shopA = a.folders.create("shop", { "docs/a.md": "a", ".git/HEAD": "ref" });
+    a.folders.choose(a.folders.inside(shopA, "docs"));
+    const projectsA = await projectsOf(a);
+    const project = (await projectsA.connect())!;
+    a.folders.choose(shopA);
+    await projectsA.connectRepository(project);
+    await projectsA.foundProjectPath(project, "docs");
+    const before = await projectsA.syncEntry(project);
+    const b = hostOf();
+    await copyStorage(a, b);
+    const projectsB = await projectsOf(b);
+    await projectsB.list();
+    b.folders.choose(b.folders.create("docs"));
+
+    await projectsB.reconnect(project);
+
+    assert.deepEqual(await projectsB.syncEntry(project), before);
   });
 });
