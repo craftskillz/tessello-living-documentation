@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** built, to try in the local Host
+**Status:** built (473417d), to try in the local Host
 
 - [x] `src/lib/skills.ts`: one table of the skills folders and the harnesses that read each one (the only place to change when a convention changes):
   - `.claude/skills`: Claude Code, Cursor, OpenCode, GitHub Copilot
