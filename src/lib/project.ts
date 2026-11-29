@@ -400,12 +400,19 @@ export function openProject(module: ConnectedModule, folder: Folder, options: { 
     },
     skills: () => findSkills(module.files, folder),
     async check() {
+      // What this Project wrote or removed while the folder is listed may be missing from the listing: only what it
+      // recorded before is forgotten at the end; the rest is still its own at the next check.
+      const recorded = new Map(own);
+      const removed = new Set(gone);
+      const forget = () => {
+        for (const [path, version] of recorded) if (own.get(path) === version) own.delete(path);
+        for (const path of removed) gone.delete(path);
+      };
       const now = new Map((await module.files.list(folder)).filter((entry) => !isExcluded(entry.path)).map((entry) => [entry.path, entry.kind === "file" ? entry.version : ""]));
       const before = seen;
       seen = now;
       if (!before) {
-        own.clear();
-        gone.clear();
+        forget();
         return { tree: false, documents: [] };
       }
       const paths = new Set([...before.keys(), ...now.keys()]);
@@ -418,8 +425,7 @@ export function openProject(module: ConnectedModule, folder: Folder, options: { 
           return version === undefined ? !gone.has(path) : own.get(path) !== version;
         })
         .sort();
-      own.clear();
-      gone.clear();
+      forget();
       return { tree, documents };
     },
     async tree(options = {}) {

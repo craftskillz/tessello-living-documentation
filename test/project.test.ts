@@ -223,6 +223,36 @@ describe("noticing changes made outside the Module", () => {
     assert.deepEqual(await project.check(), { tree: false, documents: [".living-doc.json"] });
   });
 
+  test("a file saved while a check lists the folder is not reported by the next check", async () => {
+    // The check's listing is held until released: the save lands after the listing was taken, before the check ends.
+    let release: (() => void) | null = null;
+    let holding = false;
+    const { project } = await projectOf({ "a.md": "a" }, {
+      wrap: (module) => ({
+        ...module,
+        files: {
+          ...module.files,
+          list: async (...args: Parameters<typeof module.files.list>) => {
+            const listed = await module.files.list(...args);
+            if (holding) await new Promise<void>((resolve) => (release = resolve));
+            return listed;
+          },
+        },
+      }),
+    });
+    await project.check();
+
+    holding = true;
+    const checking = project.check();
+    while (!release) await new Promise((resolve) => setTimeout(resolve, 1));
+    holding = false;
+    await project.save("b.md", "# B\n", null);
+    (release as () => void)();
+    await checking;
+
+    assert.deepEqual(await project.check(), { tree: true, documents: [] });
+  });
+
   test("a Document an agent changed is reported once; the Tree is unchanged", async () => {
     const { host, disk, project } = await projectOf({ "a.md": "a", "b.md": "b" });
     await project.check();
