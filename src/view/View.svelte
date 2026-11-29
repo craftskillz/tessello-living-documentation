@@ -11,6 +11,8 @@
   import { parseDocument, setField, setType } from "../lib/document.ts";
   import { htmlTemplateOf, type HtmlTemplateId } from "../lib/htmlTemplates.ts";
   import HtmlTemplateDialog from "./HtmlTemplateDialog.svelte";
+  import SkillsDialog from "./SkillsDialog.svelte";
+  import { type Skill, touchesSkills } from "../lib/skills.ts";
   import HtmlView from "./HtmlView.svelte";
   import DocumentMeta from "./DocumentMeta.svelte";
   import { decorateCollapsible } from "./collapsible.ts";
@@ -108,6 +110,9 @@
   let favoritesSaving: Promise<void> = Promise.resolve();
   /** The Project's label filter (kept per Project): only the Tree's display uses it. */
   let labelFilter = $state<LabelFilter>({ ...NO_LABEL_FILTER });
+  /** The AI skills of the Active Project (none when it has none, or they could not be read) and whether their popup is open. */
+  let skills = $state<Skill[]>([]);
+  let skillsOpen = $state(false);
   let labelFilterSaving: Promise<void> = Promise.resolve();
   let treeNav = $state<HTMLElement>();
   /** The search field's text, and what it found: null when the field is blank (the whole Tree shows). */
@@ -762,8 +767,18 @@
   /** The Tree as the display preferences want it: with the hidden items when Show hidden items is on. */
   const loadTree = () => project!.tree({ hidden: display.showHidden });
 
+  /** Reads the AI skills of the Project asked for; a result that comes back after another Project became active is dropped, a failure shows no tag. */
+  async function loadSkills() {
+    const asked = project;
+    const found = await asked!.skills().catch(() => [] as Skill[]);
+    if (project === asked) skills = found;
+  }
+
   async function openActive(wantedPath: string | null) {
     project = projects.open(active!);
+    skills = [];
+    skillsOpen = false;
+    void loadSkills();
     templates = openTemplates(project);
     labelFilter = { ...NO_LABEL_FILTER };
     const asked = active;
@@ -1257,6 +1272,7 @@
     try {
       const changes = await project.check();
       if (changes.tree) tree = await loadTree();
+      if (changes.tree || changes.documents.some(touchesSkills)) void loadSkills();
       if (libraryOpen && (changes.tree || changes.documents.some((changed) => changed.startsWith(`${TEMPLATES_FOLDER}/`)))) templatesChanged++;
       if (boardBlock && (changes.tree || changes.documents.length > 0)) void refreshBoard(false);
       if (changes.tree || changes.documents.length > 0) void loadFavorites();
@@ -2339,6 +2355,9 @@
     <nav aria-label={t("documents")} bind:this={treeNav}>
       <div class="nav-head">
         {@render switcher(true)}
+        {#if skills.length > 0}
+          <button type="button" class="skills-tag" title={t("aiSkillsTagTitle")} onclick={() => (skillsOpen = true)}>{t("aiSkillsTag", { count: skills.length })}</button>
+        {/if}
         <div class="ld-form search"><input type="search" aria-label={t("searchDocuments")} placeholder={t("searchDocuments")} bind:value={query} oninput={() => liveSearch.search(query)} /></div>
         <div class="nav-tools">
         <Favorites
@@ -2977,6 +2996,10 @@
   onpointerdown={(event) => { if (menu && !(event.target as Element).closest("[role=menu]")) menu = null; }}
 />
 
+{#if skillsOpen}
+  <SkillsDialog {skills} onclose={() => (skillsOpen = false)} />
+{/if}
+
 {#if choosing && model}
   <HtmlTemplateDialog
     current={templateOf?.id ?? null}
@@ -3205,6 +3228,20 @@
     display: grid;
     gap: 0.25rem;
     margin-bottom: 0.75rem;
+  }
+  .skills-tag {
+    justify-self: start;
+    font: inherit;
+    font-size: 0.75rem;
+    padding: 0 0.6rem;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .skills-tag:hover {
+    border-color: var(--accent);
   }
   .search input {
     width: 100%;

@@ -1641,3 +1641,10 @@ describe("the template library's folder", () => {
     assert.deepEqual(await project.entries("nowhere"), []);
   });
 });
+
+describe("the AI skills of a Project", () => {
+  test("lists the skills found in the Project folder", async () => {
+    const { project } = await projectOf({ ".claude/skills/tdd/SKILL.md": "---\nname: tdd\n---\nBody\n" });
+    assert.deepEqual((await project.skills()).map((skill) => skill.name), ["tdd"]);
+  });
+});

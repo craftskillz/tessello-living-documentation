@@ -17,3 +17,4 @@ The behavior settled for the port, feature by feature, as decided in the grillin
 | [Git versioning](git-versioning.md) | settled 2026-11-22 |
 | [HTML generation](html-generation.md) | settled 2026-11-22 |
 | [Read aloud](read-aloud.md) | settled 2026-11-22 |
+| [AI skills](ai-skills.md) | settled 2026-11-29 |

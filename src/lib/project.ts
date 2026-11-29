@@ -7,6 +7,7 @@ import { parseDocument } from "./document.ts";
 import { ANNOTATIONS_FILE, keysDropped, keysMoved } from "./annotationKeys.ts";
 import { entryMapper, type PathMapper, rewriteLinks, unlinkDeletedLinks } from "./links.ts";
 import { isImageName } from "./otherFiles.ts";
+import { findSkills, type Skill } from "./skills.ts";
 
 /** The template library's root folder, at the Project root (ADR 0006): never in the Tree. */
 export const TEMPLATES_FOLDER = ".templates";
@@ -202,6 +203,8 @@ export interface Project {
    * only notes what is there.
    */
   check(): Promise<Changes>;
+  /** The AI skills of the Project folder (docs/spec/ai-skills.md), read-only; none when it holds no skills folder. */
+  skills(): Promise<Skill[]>;
   /**
    * Creates the Document `<name>.md` in the Folder `folder` ("" = Project root): frontmatter `timestamp` only, then `# <name>`;
    * or, with `content`, the text it makes of the new Document's path. Resolves with its path. Rejects with Refused.
@@ -395,6 +398,7 @@ export function openProject(module: ConnectedModule, folder: Folder, options: { 
       });
       return found.filter((entry) => entry.path.startsWith(`${under}/`)).map((entry) => ({ kind: entry.kind, path: entry.path }));
     },
+    skills: () => findSkills(module.files, folder),
     async check() {
       const now = new Map((await module.files.list(folder)).filter((entry) => !isExcluded(entry.path)).map((entry) => [entry.path, entry.kind === "file" ? entry.version : ""]));
       const before = seen;

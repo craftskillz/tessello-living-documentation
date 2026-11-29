@@ -40,6 +40,14 @@ _Avoid_: Config, settings (these name the Module's own preferences)
 The settings of one Project that the original kept in its Admin page (for example the suggested Tag marker names), stored in the Project's `.living-doc.json` and edited from the Project switcher; the ones about how a Document reads (every newline as a line break) from the settings cog of the Document header.
 _Avoid_: Admin, configuration, preferences (the User's own view preferences, kept by the Module)
 
+**AI skill**:
+An Agent Skill installed in a Project folder: a folder holding a `SKILL.md`, directly inside a Harness's skills folder at the Project root (`.claude/skills/`, `.agents/skills/`…). Copies of one skill folder in several skills folders are one AI skill. Listed, read-only, from the AI skills tag under the Project's name.
+_Avoid_: Skill (alone, in the docs), plugin, command, Template
+
+**Harness**:
+A coding agent that reads AI skills from a Project (Claude Code, Codex, Cursor, OpenCode, GitHub Copilot, Gemini CLI). An AI skill is supported by every Harness that reads a skills folder it lives in.
+_Avoid_: Agent (alone), tool, IDE
+
 ### Documents
 
 **Document**:
