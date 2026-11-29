@@ -1,10 +1,10 @@
 // What the browser tests share: the built package served from dist/, its View opened in Chromium against the Test Host
 // of the SDK, whose disk and folder picker the tests drive. Every wait goes through `until` or Playwright's own wait.
 
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { after } from "node:test";
-import { type Browser, chromium, type Page } from "playwright";
+import { after, afterEach } from "node:test";
+import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import {
   createTestHost,
   type FolderServer,
@@ -48,8 +48,36 @@ function start() {
   return started;
 }
 
+/**
+ * With E2E_TRACE=<folder>, every page of a test records a Playwright trace (screenshots, DOM snapshots, console), kept in
+ * that folder only when the test fails: open one with `npx playwright show-trace <file>`.
+ */
+const TRACES = process.env.E2E_TRACE;
+let tracing: BrowserContext[] = [];
+
+async function contextOf(browser: Browser, options: Parameters<Browser["newContext"]>[0]): Promise<BrowserContext> {
+  const context = await browser.newContext(options);
+  if (TRACES) {
+    await context.tracing.start({ screenshots: true, snapshots: true });
+    tracing.push(context);
+  }
+  return context;
+}
+
 /** Closes what the tests of the file that calls it started. */
 export function useBrowser(): void {
+  afterEach(async (t) => {
+    const contexts = tracing;
+    tracing = [];
+    if (!TRACES) return;
+    // Node sets `passed` on the context an afterEach hook receives; its types do not declare it yet.
+    const passed = (t as { passed?: boolean }).passed !== false;
+    if (!passed) await mkdir(TRACES, { recursive: true });
+    const name = (t.fullName ?? t.name).replace(/[^\w.-]+/g, "_").slice(0, 120);
+    for (const [i, context] of contexts.entries()) {
+      await context.tracing.stop(passed ? undefined : { path: `${TRACES}/${name}-${i}.zip` }).catch(() => undefined);
+    }
+  });
   after(async () => {
     const running = await started?.catch(() => undefined);
     started = undefined;
@@ -70,7 +98,7 @@ export async function openView(
 ): Promise<Opened> {
   const host = options.host ?? createTestHost({ module, permissions: manifest.permissions, storage: options.storage, locale: options.locale });
   const { browser, server } = await start();
-  const page = await (await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] })).newPage();
+  const page = await (await contextOf(browser, { permissions: ["clipboard-read", "clipboard-write"] })).newPage();
   await slowDownCpu(page);
   if (options.quickChecks ?? true) await page.addInitScript((ms) => ((globalThis as { livingDocumentationCheckMs?: number }).livingDocumentationCheckMs = ms), QUICK_CHECK_MS);
   await options.init?.(page);
@@ -98,7 +126,7 @@ export async function withProject(
 /** The Widget, at size M, on the Test Host of a View: the same Module's storage and folders. */
 export async function openWidget(host: TestHost): Promise<Opened> {
   const { browser, server } = await start();
-  const page = await (await browser.newContext({ viewport: WIDGET_SIZES.M })).newPage();
+  const page = await (await contextOf(browser, { viewport: WIDGET_SIZES.M })).newPage();
   const surface = await host.attach(page, { surface: "widget" });
   await page.goto(`${server.url}/${manifest.widget.entry}`);
   return { page, host, surface };
