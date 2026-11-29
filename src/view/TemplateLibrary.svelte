@@ -253,6 +253,9 @@
     if (!checked || autosave?.saving) return;
     const theirs = await library.read(checked).catch(() => null);
     if (path !== checked) return;
+    // Any change under the templates folder reads the shown template again (another one added, say): at the version
+    // this screen last read or saved, nobody changed it, and the text typed since is not theirs to conflict with.
+    if (theirs && current && theirs.version === current.version) return;
     if (editing) {
       if (theirs?.text !== draft) {
         conflict = { theirs };
