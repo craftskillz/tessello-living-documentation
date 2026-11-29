@@ -3,7 +3,7 @@
 
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { after, before } from "node:test";
+import { after } from "node:test";
 import { type Browser, chromium, type Page } from "playwright";
 import {
   createTestHost,
@@ -29,18 +29,30 @@ const manifest = JSON.parse(
 );
 const module = { id: manifest.id as string, version: manifest.version as string };
 
-let browser: Browser;
-let server: FolderServer;
+/** dist/ served and Chromium started, at the first test that opens a page: a file whose tests are all filtered out
+ * starts nothing. (Node may run the file's `after` before an async `before` ends; what it then started stayed open.) */
+let started: Promise<{ browser: Browser; server: FolderServer }> | undefined;
 
-/** Serves dist/ and starts Chromium for the tests of the file that calls it. */
+function start() {
+  started ??= (async () => {
+    const server = await serveFolder(DIST);
+    try {
+      return { server, browser: await chromium.launch() };
+    } catch (reason) {
+      await server.close();
+      throw reason;
+    }
+  })();
+  return started;
+}
+
+/** Closes what the tests of the file that calls it started. */
 export function useBrowser(): void {
-  before(async () => {
-    server = await serveFolder(DIST);
-    browser = await chromium.launch();
-  });
   after(async () => {
-    await browser?.close();
-    await server?.close();
+    const running = await started?.catch(() => undefined);
+    started = undefined;
+    await running?.browser.close();
+    await running?.server.close();
   });
 }
 
@@ -53,6 +65,7 @@ export interface Opened {
 /** Opens the View on a Test Host of its own, with the Module's Permissions. */
 export async function openView(options: { storage?: TestHostOptions["storage"]; locale?: string; host?: TestHost; init?: (page: Page) => Promise<void> } = {}): Promise<Opened> {
   const host = options.host ?? createTestHost({ module, permissions: manifest.permissions, storage: options.storage, locale: options.locale });
+  const { browser, server } = await start();
   const page = await (await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] })).newPage();
   await slowDownCpu(page);
   await options.init?.(page);
@@ -76,6 +89,7 @@ export async function withProject(
 
 /** The Widget, at size M, on the Test Host of a View: the same Module's storage and folders. */
 export async function openWidget(host: TestHost): Promise<Opened> {
+  const { browser, server } = await start();
   const page = await (await browser.newContext({ viewport: WIDGET_SIZES.M })).newPage();
   const surface = await host.attach(page, { surface: "widget" });
   await page.goto(`${server.url}/${manifest.widget.entry}`);
