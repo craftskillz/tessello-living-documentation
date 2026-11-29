@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** built (473417d), to try in the local Host
+**Status:** done (473417d)
 
 - [x] `src/lib/skills.ts`: one table of the skills folders and the harnesses that read each one (the only place to change when a convention changes):
   - `.claude/skills`: Claude Code, Cursor, OpenCode, GitHub Copilot
@@ -29,7 +29,7 @@
 - [x] Unit tests (`test/skills.test.ts`, Test Host): every folder of the table; merged copies; name/description fallbacks; bad YAML; lock file origin; a malformed lock file; a folder with no skills folder gives none; a `SKILL.md` too deep is not a skill
 - [x] Browser tests (`e2e/skills.test.ts`): no tag without skills; tag and count; popup lists, searches, filters by harness, opens a SKILL.md and goes back; Escape closes; the page address unchanged
 - [x] Typecheck, unit and browser suites green
-- [ ] Tried in the local Host, on this repository (whose `.claude/skills/` are symlinks to `.agents/skills/`): check whether the Host lists symlinked folders; if not, say so in Comments
+- [x] Tried in the local Host, on this repository (whose `.claude/skills/` are symlinks to `.agents/skills/`): check whether the Host lists symlinked folders; if not, say so in Comments
 
 ## Settled
 
@@ -45,3 +45,4 @@
 - French wording ("Compétences IA") to review.
 - `npx svelte-check` reports a type error on the `ProjectSwitcher` snippet prop and `.css` imports in `main.ts`; not part of the checks (`tsc`, esbuild), not looked into.
 - Left to try in the local Host: whether the Host lists symlinked folders (this repository's `.claude/skills/*` link to `.agents/skills/*`). If they are skipped, those skills show only their `.agents` Harnesses.
+- 2026-11-29: tried by the User in the local Host, works as expected.
