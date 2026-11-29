@@ -86,6 +86,8 @@
   let tree = $state.raw<TreeEntry[]>([]);
   let path = $state<string | null>(null);
   let current = $state.raw<DocumentText | null>(null);
+  /** The path `current` was read at: while another Document is read, `path` is already the new one and `current` the old text. */
+  let currentPath = $state<string | null>(null);
   let error = $state<string | null>(null);
   /** The raw text of the failure behind `error`, shown only as a detail. */
   let detail = $state<string | null>(null);
@@ -197,8 +199,11 @@
   const boardBlock = $derived(model && !readOnly ? kanbanBlockOf(model) : null);
   /** The board of the open Document: its columns and cards; null until loaded. */
   let board = $state.raw<{ path: string; columns: Column[] } | null>(null);
-  /** Changes with the open board and its Kanban block only, not with every reading of the Document. */
-  const boardKey = $derived(boardBlock && path ? JSON.stringify([path, boardBlock]) : null);
+  /**
+   * Changes with the open board and its Kanban block only, not with every reading of the Document. None while another
+   * Document is read: the block is still the old text's, and its column folders would be created beside the new path.
+   */
+  const boardKey = $derived(boardBlock && path && currentPath === path ? JSON.stringify([path, boardBlock]) : null);
   let boardLoads = 0;
   $effect(() => {
     void boardKey;
@@ -207,10 +212,13 @@
 
   /** Loads the board of the open Document: its missing column folders are created, then the Tree shows them. */
   async function refreshBoard(withTree: boolean) {
+    // While Edit columns saves, the text read is still the old one: its removed columns would be created again. The save
+    // refreshes the board when it is done.
+    if (editingColumns?.saving) return;
     const block = boardBlock;
     const at = path;
     const mine = ++boardLoads;
-    if (!project || !block || !at) {
+    if (!project || !block || !at || currentPath !== at) {
       board = null;
       return;
     }
@@ -793,15 +801,20 @@
     // The settings first: the Tree shows what they say.
     await loadSettings();
     tree = await loadTree();
+    // From here the User can open a Document from the Tree: the start Document does not replace it.
+    const shownBefore = shows;
     await project.check();
     void loadFavorites();
     const target = wantedPath ?? (await projects.startDocument(active!));
-    if (target) await show(target);
+    if (target && shows === shownBefore) await show(target);
     clearInterval(checking);
     checking = setInterval(() => void checkOutside(), CHECK_MS);
   }
 
+  /** How many times a Document was asked to open. */
+  let shows = 0;
   async function show(target: string, loaded?: DocumentText) {
+    shows++;
     // The text typed is saved before another Document opens; on a conflict or a failure, the open one stays.
     if (!(await leave())) return;
     libraryOpen = null;
@@ -817,6 +830,7 @@
       // Another Document was asked for while this one was read (a click while the start Document loads): it wins.
       if (path !== target) return;
       current = text;
+      currentPath = target;
       await projects.opened(active!, target);
     } catch (reason) {
       if (path !== target) return;
@@ -1904,6 +1918,7 @@
       // Its links may have been rewritten: it is read again.
       try {
         current = await project!.read(next);
+        currentPath = next;
         if (next !== previous) await projects.opened(active!, next);
       } catch (reason) {
         current = null;

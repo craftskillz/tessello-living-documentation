@@ -30,6 +30,20 @@ const column = (page: Page, label: string) => page.getByRole("list", { name: lab
 const cardsOf = async (page: Page, label: string) => column(page, label).getByRole("button").allInnerTexts();
 
 describe("the board", () => {
+  test("leaving a board for a Document of another folder creates no column folder beside it", async () => {
+    const { page, host, disk } = await withProject(files());
+    const address = page.url();
+    await openBoard(page);
+    await column(page, "To do").waitFor();
+
+    await page.getByRole("link", { name: "d.md", exact: true }).click();
+    await page.getByRole("heading", { level: 1, name: "Task D" }).waitFor();
+    // What the board would have created there is written while the Document is read: give a late write time to land.
+    await page.waitForTimeout(500);
+    for (const folder of ["To_do", "Doing", "Done"]) assert.equal(host.folders.read(disk, `projets/Doing/${folder}/liv-doc-main.md`), null, folder);
+    assert.equal(page.url(), address);
+  });
+
   test("a board Document shows its text, then its columns with their cards", async () => {
     const { page, host, disk } = await withProject(files());
     const address = page.url();
