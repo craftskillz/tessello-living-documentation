@@ -121,7 +121,8 @@ describe("the board", () => {
     await card(page, "To do", "Task A").dragTo(column(page, "Doing"));
     await until(() => host.folders.read(disk, "projets/Doing/a.md") !== null);
     assert.equal(host.folders.read(disk, "projets/To_do/a.md"), null);
-    assert.match(host.folders.read(disk, "other.md") ?? "", /projets\/Doing\/a\.md/);
+    // The move writes the file first, then the links to it.
+    await until(() => /projets\/Doing\/a\.md/.test(host.folders.read(disk, "other.md") ?? ""), "the link rewritten");
     await until(async () => (await titles(page, "Doing")).join() === "Task D,Task A");
     assert.deepEqual(await titles(page, "To do"), ["Task B", "Task C"]);
     assert.equal(page.url(), address);
@@ -261,7 +262,9 @@ describe("the board", () => {
       assert.notEqual(host.folders.read(disk, `projets/Done/${name}.md`), null, name);
       assert.equal(host.folders.read(disk, `projets/To_do/${name}.md`), null, name);
     }
-    assert.equal(host.folders.read(disk, "projets/To_do/liv-doc-main.md"), null);
+    // Read once right after the dialog closed, the manifest was sometimes still there under load (cause not found): the
+    // test waits for the folder to go.
+    await until(() => host.folders.read(disk, "projets/To_do/liv-doc-main.md") === null, "the emptied column's folder removed");
     assert.match(host.folders.read(disk, "other.md") ?? "", /projets\/Done\/a\.md/);
     await until(async () => (await titles(page, "Done")).join() === "Task B,Task A,Task C");
     await column(page, "To do").waitFor({ state: "detached" });

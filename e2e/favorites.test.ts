@@ -272,7 +272,8 @@ describe("following the Tree", () => {
     await dialog.waitFor({ state: "detached" });
 
     await page.getByRole("link", { name: "hive.md" }).waitFor();
-    assert.equal(await star(page).getAttribute("aria-pressed"), "true");
+    // The star follows the rename once the Favorites are read again.
+    await until(async () => (await star(page).getAttribute("aria-pressed")) === "true", "the star kept");
     await open(page);
     assert.equal(await row(page, "Bee").getAttribute("data-path"), "hive.md");
     await row(page, "Bee").getByRole("button", { name: "Bee" }).click();
