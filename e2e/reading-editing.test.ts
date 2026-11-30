@@ -142,6 +142,25 @@ describe("editing in place in the reading view", () => {
     await article(page).locator("p", { hasText: "Some words" }).dblclick();
     assert.equal(await page.locator("article.document [contenteditable], article.document textarea").count(), 0);
   });
+
+  test("the Images of the Document still show after a heading is renamed in place", async () => {
+    // A 1x1 PNG.
+    const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC", "base64"));
+    const text = doc("## Slide 1\n\n<!-- card: Limits | style: bristol | width: 2/3 -->\n![a dot](../images/dot.png)\n<!-- /card -->\n");
+    const { page, host, disk } = await withProject({ "docs/a.md": text, "images/dot.png": png });
+    await page.getByRole("link", { name: "a.md", exact: true }).click();
+    const shown = () => page.waitForFunction(() => {
+      const image = document.querySelector<HTMLImageElement>("article.document img[data-image]");
+      return !!image && image.src.startsWith("blob:") && image.complete && image.naturalWidth > 0;
+    });
+    await shown();
+    await article(page).locator("h2", { hasText: "Slide 1" }).dblclick({ position: { x: 4, y: 6 } });
+    await page.keyboard.type("Page");
+    await page.keyboard.press("Enter");
+    await until(() => host.folders.read(disk, "docs/a.md") === text.replace("## Slide 1", "## Page 1"), "heading on disk");
+    await article(page).locator("h2", { hasText: "Page 1" }).waitFor();
+    await shown();
+  });
 });
 
 describe("editing a table cell in the reading view", () => {

@@ -185,16 +185,13 @@
   const renderedHtml = $derived(model ? renderDocument(model, path!, renderLabels, renderOptions) : "");
   // What the article shows, and the text it was drawn from. It is not drawn again while an edit in place is open: an
   // agent's change waits for the edit to close, and the edit is applied to the text it was made on.
-  let html = $state("");
-  let drawnBase = $state.raw<DocumentText | null>(null);
+  // Derived, not written by an effect: a write inside an effect lets the effects that read `html` (Images, folding)
+  // run on the article before `{@html}` has drawn it again, when closing the edit is the only change.
   let editOpen = $state(false);
-  $effect.pre(() => {
-    const next = renderedHtml;
-    const base = current ?? null;
-    if (editOpen) return;
-    html = next;
-    drawnBase = base;
-  });
+  /** What the article showed when the edit in place opened; null while none is open. */
+  let frozen = $state.raw<{ html: string; base: DocumentText | null } | null>(null);
+  const html = $derived(frozen ? frozen.html : renderedHtml);
+  const drawnBase = $derived(frozen ? frozen.base : (current ?? null));
   /** The Kanban block that makes the open Document a board (the same rule as its rendering); null: a plain Document. */
   const boardBlock = $derived(model && !readOnly ? kanbanBlockOf(model) : null);
   /** The board of the open Document: its columns and cards; null until loaded. */
@@ -1514,6 +1511,7 @@
       if (message) report(message);
     },
     onopen: (open, block) => {
+      frozen = open ? { html, base: drawnBase } : null;
       editOpen = open;
       // Measured while still on screen (a field hides it); drawn again there after the save.
       if (open) editedBlock = { element: block, top: block?.getBoundingClientRect().top ?? 0 };
