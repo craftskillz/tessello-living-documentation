@@ -62,6 +62,35 @@ describe("layout and tables", () => {
     assert.notEqual(header, "rgba(0, 0, 0, 0)", "the colored table tints its header");
     assert.equal(page.url(), address);
   });
+
+  test("stretch fills the short column's callout down to the row height, its text at the top", async () => {
+    const { page } = await withProject({
+      "a.md": [
+        "# Alpha",
+        "",
+        "<!-- layout-columns: vertical-align: stretch -->",
+        "<!-- col -->",
+        "Line one\n\nLine two\n\nLine three\n\nLine four\n\nLine five",
+        "",
+        "<!-- col -->",
+        "<!-- quote-type: neutral -->",
+        "<!-- quote-title: Notes -->",
+        "> Short",
+        "<!-- /layout-columns -->",
+        "",
+      ].join("\n"),
+    });
+    const address = page.url();
+    await open(page);
+    await page.getByRole("heading", { level: 1, name: "Alpha" }).waitFor();
+
+    const left = await box(page, ".ld-column:nth-child(1)");
+    const callout = await box(page, ".ld-column:nth-child(2) .ld-callout");
+    assert.ok(Math.abs(callout.height - left.height) < 2, `callout ${callout.height} vs column ${left.height}`);
+    const title = await box(page, ".ld-column:nth-child(2) .ld-callout-title");
+    assert.ok(title.y - callout.y < 40, "the callout's content stays at its top");
+    assert.equal(page.url(), address);
+  });
 });
 
 describe("code", () => {

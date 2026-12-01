@@ -50,6 +50,8 @@ img.ld-image-align-right { margin-left: auto; margin-right: 0; }
 .ld-columns.ld-valign-top { align-items: start; }
 .ld-columns.ld-valign-bottom { align-items: end; }
 .ld-columns.ld-valign-stretch { align-items: stretch; }
+.ld-columns.ld-valign-stretch > .ld-column { display: flex; flex-direction: column; }
+.ld-columns.ld-valign-stretch > .ld-column > :last-child { flex: 1 1 auto; }
 .ld-columns.ld-gap-sm { gap: 0.5rem; }
 .ld-columns.ld-gap-lg { gap: 2rem; }
 .ld-columns.ld-text-left .ld-column { text-align: left; }

@@ -296,6 +296,9 @@
 .document .ld-columns.ld-valign-top { align-items: start; }
 .document .ld-columns.ld-valign-bottom { align-items: end; }
 .document .ld-columns.ld-valign-stretch { align-items: stretch; }
+/* Stretch fills the column's last block (a callout, a card) down to the row height; its content stays at the top. */
+.document .ld-columns.ld-valign-stretch > .ld-column { display: flex; flex-direction: column; }
+.document .ld-columns.ld-valign-stretch > .ld-column > :last-child { flex: 1 1 auto; }
 .document .ld-columns.ld-gap-sm { gap: 0.5rem; }
 .document .ld-columns.ld-gap-lg { gap: 2rem; }
 .document .ld-columns.ld-text-left .ld-column { text-align: left; }
