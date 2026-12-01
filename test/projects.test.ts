@@ -449,7 +449,7 @@ describe("a Project's Repository grant", () => {
     const kept = await projects.connectRepository(project);
 
     assert.equal(kept?.name, "shop");
-    assert.deepEqual(await projects.repository(project), { ...kept, state: "available" });
+    assert.deepEqual(await projects.repository(project), { ...kept, state: "available", folder: kept, project: { id: project.id, name: "docs" } });
     assert.deepEqual(await projects.active(), { id: project.id, name: "docs" });
     assert.deepEqual(await projects.list(), [{ id: project.id, name: "docs", state: "available" }]);
   });
@@ -978,8 +978,17 @@ describe("a Project in another browser", () => {
 
     b.folders.choose(shopB);
     assert.deepEqual(await projectsB.reconnectRepository(project), { kind: "available" });
-    assert.deepEqual(await projectsB.repository(project), { ...repository, state: "available" });
-    assert.equal(((await rawProject(b)).repository as { grants: string[] }).grants.length, 2);
+    const raw = await rawProject(b);
+    const [, repositoryB] = (raw.repository as { grants: string[] }).grants;
+    const [, docsB] = raw.grants as string[];
+    assert.ok(repositoryB && docsB && repositoryB !== repository.id && docsB !== project.id);
+    // Versions reads the folders as browser B granted them: A's ids are not granted here.
+    assert.deepEqual(await projectsB.repository(project), {
+      ...repository,
+      state: "available",
+      folder: { id: repositoryB, name: "shop" },
+      project: { id: docsB, name: "docs" },
+    });
   });
 
   test("a folder still named in another Project's grants is not released", async () => {

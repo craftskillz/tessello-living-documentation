@@ -222,6 +222,60 @@ describe("table lines", () => {
     });
   }
 
+  test("a grey callout has a soft grey background and the left band; the rounded box a thin frame on every side, in both themes", async () => {
+    const source = "# Q\n\n<!-- quote-type: neutral -->\n> grey\n\n<!-- quote-type: neutral -->\n<!-- quote-rounded -->\n> boxed\n\n<!-- quote-type: info -->\n<!-- quote-rounded -->\n> info\n";
+    const { page } = await withProject({ "a.md": source });
+    const address = page.url();
+    await open(page);
+    await page.locator(".document blockquote").first().waitFor();
+    for (const mode of ["light", "dark"]) {
+      await page.evaluate((m) => (document.documentElement.dataset.mode = m), mode);
+      const [grey, boxed, info] = await page.locator(".document blockquote").evaluateAll((all) =>
+        all.map((quote) => {
+          const style = getComputedStyle(quote);
+          return { bg: style.backgroundColor, left: style.borderLeftWidth, top: style.borderTopWidth, radius: style.borderTopLeftRadius, italic: style.fontStyle };
+        }),
+      );
+      assert.notEqual(grey!.bg, "rgba(0, 0, 0, 0)", `${mode}: the grey callout has a background`);
+      assert.equal(grey!.left, "4px", `${mode}: the grey callout keeps the band`);
+      assert.equal(grey!.italic, "normal", `${mode}: like the other callouts, not italic`);
+      for (const box of [boxed!, info!]) {
+        assert.equal(box.left, "1px", `${mode}: no band in the rounded box`);
+        assert.equal(box.top, "1px", `${mode}: a frame on every side`);
+        assert.ok(parseFloat(box.radius) > 0, `${mode}: rounded corners`);
+      }
+      assert.notEqual(boxed!.bg, info!.bg, `${mode}: the box keeps its type's background`);
+    }
+    assert.equal(page.url(), address);
+  });
+
+  test("Header fills only the header row, deeper than a colored table's own header, in both themes", async () => {
+    const tables = [directives("", "header", "", false, ""), directives("", "header", "", false, "info"), directives("", "", "", false, "info")];
+    const source = `# T\n\n${tables.map((d) => `${d}\n${grid}`).join("\n")}`;
+    const { page } = await withProject({ "a.md": source });
+    const address = page.url();
+    await open(page);
+    await page.locator(".document table").first().waitFor();
+    for (const mode of ["light", "dark"]) {
+      await page.evaluate((m) => (document.documentElement.dataset.mode = m), mode);
+      const fills = await page.locator(".document table").evaluateAll((all) =>
+        all.map((table) => ({
+          head: getComputedStyle(table.querySelector("thead th")!).backgroundColor,
+          body: getComputedStyle(table.querySelector("tbody td")!).backgroundColor,
+          row: getComputedStyle(table.querySelector("tbody tr")!).backgroundColor,
+        })),
+      );
+      const clear = "rgba(0, 0, 0, 0)";
+      for (const [index, fill] of fills.entries()) {
+        assert.equal(fill.body, clear, `${mode} table ${index}: body cells clear`);
+        assert.equal(fill.row, clear, `${mode} table ${index}: body rows clear`);
+      }
+      assert.notEqual(fills[0]!.head, clear, `${mode}: plain Header fills the header`);
+      assert.notEqual(fills[1]!.head, fills[2]!.head, `${mode}: a colored Header differs from the color alone`);
+    }
+    assert.equal(page.url(), address);
+  });
+
   test("a plain table, with or without a color, draws its header line like the others, in both themes", async () => {
     const source = `# T\n\n${directives("", "", "", false, "info")}\n${grid}\n${directives("", "", "", false, "")}\n${grid}`;
     const { page } = await withProject({ "a.md": source });

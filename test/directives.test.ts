@@ -33,6 +33,14 @@ describe("table directives", () => {
     assert.match(render(`<!-- table-fill: full -->\n${TABLE}`), /<table class="table-fill-full" data-table-fill="full" /);
   });
 
+  test("table-fill: header fills only the header row", () => {
+    assert.match(render(`<!-- table-fill: header -->\n${TABLE}`), /<table class="table-fill-header" data-table-fill="header" /);
+  });
+
+  test("the legacy table-style does not read header as a fill", () => {
+    assert.match(render(`<!-- table-style: header -->\n${TABLE}`), /<table data-src=/);
+  });
+
   test("the legacy table-style: striped sets the fill", () => {
     assert.match(render(`<!-- table-style: striped -->\n${TABLE}`), /<table class="table-fill-striped" data-table-fill="striped" /);
   });
@@ -156,6 +164,12 @@ const SUCCESS_ICON =
 describe("quote directives (callouts)", () => {
   test("a type alone only styles the blockquote", () => {
     assert.equal(render("<!-- quote-type: warning -->\n> Careful\n"), '<blockquote class="ld-callout ld-callout-warning" data-src="29-38">\n<p data-src="31-38">Careful</p>\n</blockquote>');
+  });
+
+  test("neutral is a grey callout, and quote-rounded adds the rounded box", () => {
+    assert.match(render("<!-- quote-type: neutral -->\n> x\n"), /^<blockquote class="ld-callout ld-callout-neutral" /);
+    assert.match(render("<!-- quote-rounded -->\n> x\n"), /^<blockquote class="ld-callout ld-callout-rounded" /);
+    assert.match(render("<!-- quote-type: tip -->\n<!-- quote-rounded -->\n> x\n"), /^<blockquote class="ld-callout ld-callout-success ld-callout-rounded" /);
   });
 
   test("aliases map to their canonical type", () => {

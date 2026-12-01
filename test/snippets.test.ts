@@ -153,7 +153,7 @@ describe("a new form", () => {
   test("everything else starts empty", () => {
     assert.deepEqual(newSnippet("heading-2", texts), { kind: "heading-2", text: "" });
     assert.deepEqual(newSnippet("image", texts), { kind: "image", alt: "", url: "", width: "", align: "" });
-    assert.deepEqual(newSnippet("blockquote", texts), { kind: "blockquote", type: "", icon: false, title: "", content: "" });
+    assert.deepEqual(newSnippet("blockquote", texts), { kind: "blockquote", type: "neutral", icon: false, rounded: false, title: "", content: "" });
   });
 });
 
@@ -220,7 +220,7 @@ describe("table", () => {
 
   test("the option lists are the select's choices after Default, and the exclusive fills", () => {
     assert.deepEqual(TABLE_STYLES, ["intermediate", "compact"]);
-    assert.deepEqual(TABLE_FILLS, ["striped", "full"]);
+    assert.deepEqual(TABLE_FILLS, ["striped", "full", "header"]);
   });
 
   test("a pipe in a cell is written \\| and read back as |", () => {
@@ -261,6 +261,13 @@ describe("table", () => {
 
   test("reads the legacy bordered style as the border", () => {
     assert.deepEqual(parseSnippet("table", "<!-- table-style: bordered -->\n| a |\n| --- |"), { kind: "table", style: "", fill: "", border: "bordered", rounded: false, color: "", checkboxes: false, rows: [["a"]] });
+  });
+
+  test("writes and reads back the header fill", () => {
+    const data = { kind: "table", style: "", fill: "header", border: "", rounded: false, color: "info", checkboxes: false, rows: [["a"]] } satisfies SnippetData;
+    const markdown = build(data);
+    assert.equal(markdown, "<!-- table-fill: header -->\n<!-- table-color: info -->\n| a   |\n| --- |");
+    assert.deepEqual(parseSnippet("table", markdown), data);
   });
 
   test("reads the legacy striped style as the fill", () => {
@@ -423,22 +430,35 @@ describe("rich text", () => {
   });
 
   test("a blockquote prefixes every line, a blank one with just >", () => {
-    assert.equal(build({ kind: "blockquote", type: "", icon: false, title: "", content: "one\n\ntwo" }), "> one\n>\n> two");
+    assert.equal(build({ kind: "blockquote", type: "", icon: false, rounded: false, title: "", content: "one\n\ntwo" }), "> one\n>\n> two");
   });
 
   test("a blockquote's type, title and icon come first, in that order", () => {
     assert.equal(
-      build({ kind: "blockquote", type: "warning", icon: true, title: "Careful", content: "x" }),
+      build({ kind: "blockquote", type: "warning", icon: true, rounded: false, title: "Careful", content: "x" }),
       "<!-- quote-type: warning -->\n<!-- quote-title: Careful -->\n<!-- quote-icon -->\n> x",
     );
   });
 
+  test("a grey, rounded blockquote writes its type and quote-rounded last, and reads back", () => {
+    const data = { kind: "blockquote", type: "neutral", icon: true, rounded: true, title: "Note", content: "x" } satisfies SnippetData;
+    const markdown = build(data);
+    assert.equal(markdown, "<!-- quote-type: neutral -->\n<!-- quote-title: Note -->\n<!-- quote-icon -->\n<!-- quote-rounded -->\n> x");
+    assert.deepEqual(parseSnippet("blockquote", markdown), data);
+    assert.equal(detectSnippet("<!-- quote-rounded -->\n> x"), "blockquote");
+  });
+
   test("an empty blockquote holds the translated quote and author", () => {
-    assert.equal(build({ kind: "blockquote", type: "", icon: false, title: "", content: "" }), "> Quote here\n>\n> — Author");
+    assert.equal(build({ kind: "blockquote", type: "", icon: false, rounded: false, title: "", content: "" }), "> Quote here\n>\n> — Author");
+  });
+
+  test("a plain quote, or an unknown type, reopens as None (grey): the form has no classic quote", () => {
+    assert.deepEqual(parseSnippet("blockquote", "> hi"), { kind: "blockquote", type: "neutral", icon: false, rounded: false, title: "", content: "hi" });
+    assert.equal((parseSnippet("blockquote", "<!-- quote-type: wow -->\n> hi") as { type: string }).type, "neutral");
   });
 
   test("a blockquote read back accepts type aliases", () => {
-    assert.deepEqual(parseSnippet("blockquote", "<!-- quote-type: tip -->\n> hi"), { kind: "blockquote", type: "success", icon: false, title: "", content: "hi" });
+    assert.deepEqual(parseSnippet("blockquote", "<!-- quote-type: tip -->\n> hi"), { kind: "blockquote", type: "success", icon: false, rounded: false, title: "", content: "hi" });
     assert.equal((parseSnippet("blockquote", "<!-- quote-type: danger -->\n> hi") as { type: string }).type, "error");
   });
 
@@ -491,7 +511,7 @@ const filled: SnippetData[] = [
   { kind: "compare", content: "left\n\nright" },
   { kind: "colored-text", color: "success", text: "ok" },
   { kind: "colored-section", color: "danger", content: "Stop\n\nnow" },
-  { kind: "blockquote", type: "info", icon: true, title: "Note", content: "a\n\nb" },
+  { kind: "blockquote", type: "info", icon: true, rounded: false, title: "Note", content: "a\n\nb" },
   { kind: "emojis", value: "🎉" },
   { kind: "link", text: "Site", url: "https://a.b" },
   { kind: "doc-link", text: "Doc", path: "folder/my doc.md", title: "" },

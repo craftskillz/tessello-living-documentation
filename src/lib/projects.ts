@@ -158,8 +158,12 @@ export interface Projects {
   setLabelFilter(project: ProjectInfo, filter: LabelFilter): Promise<LabelFilter>;
   /** Asks the User for the git repository holding the Project folder (call it from their click, before anything is awaited) and keeps it as the Project's Repository grant, replacing a previous one; null if they cancel. Rejects with `FolderRefused` when the folder does not hold the Project folder. */
   connectRepository(project: ProjectInfo): Promise<RepositoryInfo | null>;
-  /** The Project's Repository grant, `unavailable` until the User allows it again after a browser restart; null when it has none. */
-  repository(project: ProjectInfo): Promise<(RepositoryInfo & { state: GrantState }) | null>;
+  /**
+   * The Project's Repository grant, `unavailable` until the User allows it again after a browser restart; null when it has none. `folder`
+   * and `project` are the repository and the Project folder as this browser granted them, to read them with the Host's `files.*`: their
+   * ids differ from the stable ones when another browser granted them first.
+   */
+  repository(project: ProjectInfo): Promise<(RepositoryInfo & { state: GrantState; folder: Folder; project: Folder }) | null>;
   /** The Project's entry of the key `sync`, null when it has none. */
   syncEntry(project: ProjectInfo): Promise<SyncEntry | null>;
   /** Records where Versions found the Project folder in its repository ("" for the repository itself) in its `sync` entry, creating the entry from its Repository grant; does nothing without a grant. */
@@ -747,7 +751,10 @@ export function createProjects(module: ConnectedModule): Projects {
       await refreshHere();
       const kept = (await read()).projects.find((each) => each.id === project.id)?.repository;
       if (!kept) return null;
-      return { id: kept.id, name: kept.name, state: stateOf(kept.grants) };
+      const folder = folderHere(project);
+      // The repository that is the Project folder itself is the same folder here too, whichever of its grants each list names.
+      const repository = kept.id === project.id ? folder : { id: grantHere(kept.grants) ?? kept.id, name: kept.name };
+      return { id: kept.id, name: kept.name, state: stateOf(kept.grants), folder: repository, project: folder };
     },
     async syncEntry(project) {
       return (await readSyncEntries()).find((each) => each.id === project.id) ?? null;

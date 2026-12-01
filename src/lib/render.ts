@@ -889,9 +889,9 @@ function decorate(node: Nodes, found: Directive[]): void {
   }
   if (node.type === "blockquote") {
     const quote = quoteAttrs(found);
-    if (!quote.type && !quote.title && !quote.icon) return;
+    if (!quote.type && !quote.title && !quote.icon && !quote.rounded) return;
     node.data = {
-      hProperties: { className: ["ld-callout", ...(quote.type ? [`ld-callout-${quote.type}`] : [])], ldCallout: quote } as never,
+      hProperties: { className: ["ld-callout", ...(quote.type ? [`ld-callout-${quote.type}`] : []), ...(quote.rounded ? ["ld-callout-rounded"] : [])], ldCallout: quote } as never,
     };
   }
   if (node.type === "code") {

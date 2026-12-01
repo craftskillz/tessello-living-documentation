@@ -115,7 +115,7 @@ describe("the snippet picker", () => {
     assert.equal(page.url(), address);
   });
 
-  test("Striped and Full are exclusive: checking one unchecks the other", async () => {
+  test("Striped, Full and Header are exclusive: checking one unchecks the others", async () => {
     const { page } = await withProject({ "a.md": "# A\n" });
     const address = page.url();
     await startEditing(page);
@@ -130,6 +130,11 @@ describe("the snippet picker", () => {
     assert.equal(await full.isChecked(), true);
     await striped.check();
     assert.equal(await full.isChecked(), false);
+    const header = dialog.getByRole("checkbox", { name: "Header", exact: true });
+    await header.check();
+    assert.equal(await striped.isChecked(), false);
+    assert.equal(await full.isChecked(), false);
+    assert.equal(await dialog.getByRole("group", { name: "Fill" }).getByRole("checkbox").count(), 3);
     assert.deepEqual(await dialog.getByLabel("Table style").locator("option").allTextContents(), ["Default", "Intermediate", "Compact"]);
     assert.equal(page.url(), address);
   });
@@ -300,6 +305,7 @@ describe("block actions in the reading view", () => {
     assert.equal(await dialog.getByRole("button", { name: "← Back" }).count(), 0);
     assert.equal(await dialog.getByLabel("Type").inputValue(), "warning");
     assert.equal(await dialog.getByRole("checkbox", { name: "Show icon" }).isChecked(), true);
+    assert.equal(await dialog.getByRole("checkbox", { name: "Rounded box" }).isChecked(), false);
     assert.equal(await dialog.getByLabel("Title (optional)").inputValue(), "Heads up");
     assert.equal(await dialog.getByLabel("Content").inputValue(), "Be careful");
     await dialog.getByLabel("Content").fill("Be very careful");
@@ -404,7 +410,7 @@ describe("block actions in the reading view", () => {
     await edit(page).getByText("This document changed on disk. Retry applies your change where the block is now.").waitFor();
     assert.equal(await edit(page).getByLabel("Content").inputValue(), "Quote changed");
     await edit(page).getByRole("button", { name: "Retry" }).click();
-    await until(() => host.folders.read(disk, "a.md") === "Intro by the agent.\n\n# A\n\n> Quote changed\n\nTail.\n", "saved at the new place");
+    await until(() => host.folders.read(disk, "a.md") === "Intro by the agent.\n\n# A\n\n<!-- quote-type: neutral -->\n> Quote changed\n\nTail.\n", "saved at the new place (a plain quote is saved grey)");
     await edit(page).waitFor({ state: "detached" });
     assert.equal(page.url(), address);
   });
@@ -421,7 +427,7 @@ describe("block actions in the reading view", () => {
     assert.equal(await edit(page).getByRole("button", { name: "Retry" }).count(), 0);
     await edit(page).getByRole("button", { name: "Copy Markdown" }).click();
     await edit(page).getByText("Copied").waitFor();
-    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "> Mine");
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "<!-- quote-type: neutral -->\n> Mine");
     assert.equal(host.folders.read(disk, "a.md"), theirs);
     assert.equal(page.url(), address);
   });

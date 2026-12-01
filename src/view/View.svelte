@@ -1,6 +1,6 @@
 <script lang="ts">
   // The Active Project: its Tree, the open Document (read or edited), agent edits and conflicts (docs/spec/cross-cutting.md).
-  import type { ConnectedModule } from "@tessello/sdk";
+  import type { ConnectedModule, Folder } from "@tessello/sdk";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { createAutosave, type Autosave } from "../lib/autosave.ts";
   import { sideBySide } from "../lib/diff.ts";
@@ -1193,7 +1193,7 @@
 
   // The Project settings panel of the Active Project.
   let settingsOpen = $state(false);
-  let repository = $state<{ id: string; name: string; state: GrantState } | null>(null);
+  let repository = $state<{ id: string; name: string; state: GrantState; folder: Folder; project: Folder } | null>(null);
   /** The Versions dialog is open (a View state, never an address). */
   let versionsOpen = $state(false);
   let repositoryFailure = $state<string | null>(null);
@@ -1230,7 +1230,7 @@
       if ((await projects.syncEntry(asked))?.path !== undefined) return;
       const grant = await projects.repository(asked);
       if (!grant || grant.state !== "available") return;
-      const found = await (await openHistory(host.files, grant, asked)).projectPath();
+      const found = await (await openHistory(host.files, grant.folder, grant.project)).projectPath();
       if (found === null) return;
       await projects.foundProjectPath(asked, found);
       await loadSync();
@@ -1244,7 +1244,7 @@
     if (!asked) return;
     try {
       const kept = await projects.repository(asked);
-      if (active?.id === asked.id) repository = kept && { id: kept.id, name: kept.name, state: kept.state };
+      if (active?.id === asked.id) repository = kept && { id: kept.id, name: kept.name, state: kept.state, folder: kept.folder, project: kept.project };
     } catch (reason) {
       fail(reason);
       return;
@@ -3031,10 +3031,10 @@
 {/if}
 
 {#if fileVersions && repository && active}
-  <Versions files={host.files} repository={repository} project={active} path={fileVersions.path} current={fileVersions.current} title={t("versionsFileTitle")} write={(text, version) => writeFileRestore(fileVersions!.path, text, version)} period={active.versionsPeriod ?? DEFAULT_PERIOD} onprojectpath={(found) => void projects.foundProjectPath(active!, found).catch(() => {})} onclose={() => (fileVersions = null)} />
+  <Versions files={host.files} repository={repository.folder} project={repository.project} path={fileVersions.path} current={fileVersions.current} title={t("versionsFileTitle")} write={(text, version) => writeFileRestore(fileVersions!.path, text, version)} period={active.versionsPeriod ?? DEFAULT_PERIOD} onprojectpath={(found) => void projects.foundProjectPath(active!, found).catch(() => {})} onclose={() => (fileVersions = null)} />
 {/if}
 {#if versionsOpen && repository && active && path && current}
-  <Versions files={host.files} repository={repository} project={active} {path} current={current} write={(text, version) => writeRestore(path!, text, version)} period={active.versionsPeriod ?? DEFAULT_PERIOD} onprojectpath={(found) => void projects.foundProjectPath(active!, found).catch(() => {})} onclose={() => (versionsOpen = false)} />
+  <Versions files={host.files} repository={repository.folder} project={repository.project} {path} current={current} write={(text, version) => writeRestore(path!, text, version)} period={active.versionsPeriod ?? DEFAULT_PERIOD} onprojectpath={(found) => void projects.foundProjectPath(active!, found).catch(() => {})} onclose={() => (versionsOpen = false)} />
 {/if}
 
 {#if settingsOpen && active}

@@ -43,7 +43,7 @@ export function showsPreview(kind: SnippetKind): boolean {
 
 export type Swatch = "info" | "success" | "warning" | "danger" | "note" | "neutral";
 export type TableStyle = "" | "compact" | "intermediate";
-export type TableFill = "" | "striped" | "full";
+export type TableFill = "" | "striped" | "full" | "header";
 export type TableBorder = "" | "bordered" | "soft-bordered";
 export type TableColor = "" | "info" | "success" | "warning" | "danger" | "note";
 /** A card's style; "" is the default, plain. */
@@ -69,7 +69,8 @@ export const CARD_PALETTE: Record<Exclude<CardColor, "">, { bg: string; ink: str
 };
 export type Width = "" | "full" | "3/4" | "2/3" | "1/2" | "1/3" | "1/4";
 export type Align = "" | "left" | "center" | "right";
-export type QuoteType = "" | "info" | "success" | "warning" | "error";
+/** "neutral" is a callout in soft grey; "" (no directive, the classic quote) is no longer offered by the form. */
+export type QuoteType = "" | "neutral" | "info" | "success" | "warning" | "error";
 
 /** The colours of each swatch of the coloured text and section kinds. */
 export const SWATCHES: Record<Swatch, { bg: string; border: string; text: string }> = {
@@ -146,7 +147,8 @@ export type SnippetData =
   | { kind: "compare"; content: string }
   | { kind: "colored-text"; color: Swatch; text: string }
   | { kind: "colored-section"; color: Swatch; content: string }
-  | { kind: "blockquote"; type: QuoteType; icon: boolean; title: string; content: string }
+  /** `rounded`: a simple rounded frame instead of the left band. */
+  | { kind: "blockquote"; type: QuoteType; icon: boolean; rounded: boolean; title: string; content: string }
   | { kind: "emojis"; value: string }
   | { kind: "link"; text: string; url: string }
   | { kind: "doc-link"; text: string; path: string; title: string }
@@ -163,7 +165,7 @@ export type SnippetData =
 export const WIDTHS: readonly Exclude<Width, "">[] = ["full", "3/4", "2/3", "1/2", "1/3", "1/4"];
 export const ALIGNS: readonly Exclude<Align, "">[] = ["left", "center", "right"];
 export const TABLE_STYLES: readonly Exclude<TableStyle, "">[] = ["intermediate", "compact"];
-export const TABLE_FILLS: readonly Exclude<TableFill, "">[] = ["striped", "full"];
+export const TABLE_FILLS: readonly Exclude<TableFill, "">[] = ["striped", "full", "header"];
 export const TABLE_BORDERS: readonly Exclude<TableBorder, "">[] = ["bordered", "soft-bordered"];
 export const TABLE_COLORS: readonly Exclude<TableColor, "">[] = ["info", "success", "warning", "danger", "note"];
 export const MERMAID_CHARTS: readonly MermaidChart[] = ["pie", "timeline", "tree-view", "sequence"];
@@ -175,7 +177,7 @@ export const TEXT_ALIGNS: readonly ("left" | "center" | "right" | "justify")[] =
 export const GAPS: readonly ("sm" | "md" | "lg")[] = ["sm", "md", "lg"];
 /** The deepest level of a Mermaid tree view row. */
 export const MAX_TREE_LEVEL = 6;
-export const QUOTE_TYPES: readonly Exclude<QuoteType, "">[] = ["info", "success", "warning", "error"];
+export const QUOTE_TYPES: readonly Exclude<QuoteType, "">[] = ["neutral", "info", "success", "warning", "error"];
 /** Whether `value` is one of `options`. */
 const isOneOf = <T extends string>(options: readonly T[], value: string): value is T => (options as readonly string[]).includes(value);
 const QUOTE_ALIASES: Record<string, QuoteType> = { note: "info", tip: "success", caution: "warning", danger: "error" };
@@ -224,7 +226,7 @@ export function newSnippet(kind: SnippetKind, texts: SnippetTexts): SnippetData 
     case "compare": return { kind, content: "" };
     case "colored-text": return { kind, color: "info", text: "" };
     case "colored-section": return { kind, color: "info", content: "" };
-    case "blockquote": return { kind, type: "", icon: false, title: "", content: "" };
+    case "blockquote": return { kind, type: "neutral", icon: false, rounded: false, title: "", content: "" };
     case "emojis": return { kind, value: "" };
     case "link": return { kind, text: "", url: "" };
     case "doc-link": return { kind, text: "", path: "", title: "" };
@@ -365,6 +367,7 @@ function buildQuote(data: Extract<SnippetData, { kind: "blockquote" }>, texts: S
     data.type ? `<!-- quote-type: ${data.type} -->` : "",
     oneLine(data.title) ? `<!-- quote-title: ${oneLine(data.title)} -->` : "",
     data.icon ? "<!-- quote-icon -->" : "",
+    data.rounded ? "<!-- quote-rounded -->" : "",
   ].filter(Boolean);
   return [...directives, ...quoted].join("\n");
 }
@@ -521,7 +524,7 @@ function parseTable(markdown: string): SnippetData {
     if (bare === "rounded") rounded = true;
     if (bare === "checkboxes") checkboxes = true;
     if (name === "style" && isOneOf(TABLE_STYLES, value!)) style = value;
-    if (name === "style" && isOneOf(TABLE_FILLS, value!)) fill = value; // legacy: table-style: striped | full
+    if (name === "style" && (value === "striped" || value === "full")) fill = value; // legacy: table-style: striped | full
     if (name === "style" && value === "full") rounded = true; // the old Full had rounded corners
     if (name === "style" && value === "bordered") border = "bordered";
     if (name === "fill" && isOneOf(TABLE_FILLS, value!)) fill = value;
@@ -564,9 +567,10 @@ function parseCode(markdown: string): SnippetData {
 }
 
 function parseQuote(markdown: string): SnippetData {
-  let type: QuoteType = "";
+  let type: QuoteType = "neutral"; // the form offers no classic quote: a plain one reopens grey
   let title = "";
   let icon = false;
+  let rounded = false;
   const content: string[] = [];
   let past = false;
   for (const line of markdown.split("\n")) {
@@ -574,7 +578,7 @@ function parseQuote(markdown: string): SnippetData {
       const typed = /^<!--\s*quote-type:\s*([a-z][a-z0-9_-]*)\s*-->$/.exec(line);
       if (typed) {
         const name = QUOTE_ALIASES[typed[1]!] ?? typed[1]!;
-        type = isOneOf(QUOTE_TYPES, name) ? name : "";
+        type = isOneOf(QUOTE_TYPES, name) ? name : "neutral";
         continue;
       }
       const titled = /^<!--\s*quote-title:\s*(.+?)\s*-->$/.exec(line);
@@ -586,12 +590,16 @@ function parseQuote(markdown: string): SnippetData {
         icon = true;
         continue;
       }
+      if (/^<!--\s*quote-rounded\s*-->$/.test(line)) {
+        rounded = true;
+        continue;
+      }
       if (line.trim() === "") continue;
       past = true;
     }
     content.push(line.replace(/^>\s?/, ""));
   }
-  return { kind: "blockquote", type, icon, title, content: content.join("\n") };
+  return { kind: "blockquote", type, icon, rounded, title, content: content.join("\n") };
 }
 
 function parseImage(markdown: string): SnippetData {
@@ -787,7 +795,7 @@ export function detectSnippet(markdown: string): SnippetKind | null {
   const body = lines.slice(lines.findIndex((line) => !TABLE_DIRECTIVE.test(line.trim()) && line.trim() !== ""));
   const rows = body.filter(isTableLine);
   if (rows.length >= 2 && isTableLine(body[0]!) && isSeparatorLine(rows[1]!)) return "table";
-  if (/^<!--\s*quote-(?:type|title|icon)/.test(t) || /^> /.test(t)) return "blockquote";
+  if (/^<!--\s*quote-(?:type|title|icon|rounded)/.test(t) || /^> /.test(t)) return "blockquote";
   const heading = /^(#{1,4}) [^\n]+$/.exec(t);
   if (heading) return `heading-${heading[1]!.length}` as SnippetKind;
   if (t === "---") return "separator";

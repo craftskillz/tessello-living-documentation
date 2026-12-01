@@ -23,7 +23,7 @@ const oneOf = (allowed: readonly string[], value: string | null): string | null 
 export interface TableAttrs {
   /** The density; null is the default one. */
   style: "compact" | "intermediate" | null;
-  fill: "striped" | "full" | null;
+  fill: "striped" | "full" | "header" | null;
   border: string | null;
   rounded: boolean;
   color: string | null;
@@ -32,14 +32,15 @@ export interface TableAttrs {
 }
 
 const TABLE_DENSITIES = ["compact", "intermediate"];
-const TABLE_FILLS = ["striped", "full"];
+const TABLE_FILLS = ["striped", "full", "header"];
+const LEGACY_FILLS = ["striped", "full"];
 const TABLE_BORDERS = ["bordered", "soft-bordered", "borderless"];
 const TABLE_COLORS = ["info", "success", "warning", "danger", "note"];
 
 /**
  * `table-style` (density), `table-fill`, `table-border`, the bare `table-rounded`, `table-color` and the bare
  * `table-checkboxes`; invalid values are ignored, the last valid one wins per attribute. The original's `table-style` also carried the fill and the border:
- * `striped` and `full` (which was rounded) set the fill, `bordered`, `soft-bordered` and `borderless` the border.
+ * `striped` and `full` (which was rounded) set the fill (`header` is only a `table-fill`), `bordered`, `soft-bordered` and `borderless` the border.
  */
 export function tableAttrs(directives: Directive[]): TableAttrs {
   const attrs: TableAttrs = { style: null, fill: null, border: null, rounded: false, color: null, checkboxes: false };
@@ -47,7 +48,7 @@ export function tableAttrs(directives: Directive[]): TableAttrs {
     const word = value === null ? null : value.trim();
     if (name === "table-style") {
       attrs.style = (oneOf(TABLE_DENSITIES, word) as TableAttrs["style"]) ?? attrs.style;
-      const legacyFill = oneOf(TABLE_FILLS, word) as TableAttrs["fill"];
+      const legacyFill = oneOf(LEGACY_FILLS, word) as TableAttrs["fill"];
       attrs.fill = legacyFill ?? attrs.fill;
       if (legacyFill === "full") attrs.rounded = true;
       attrs.border = oneOf(TABLE_BORDERS, word) ?? attrs.border; // legacy: table-style: bordered
@@ -92,10 +93,12 @@ export interface QuoteAttrs {
   type: string | null;
   title: string | null;
   icon: boolean;
+  /** The bare `quote-rounded`: a simple rounded frame, without the left band. */
+  rounded: boolean;
 }
 
 const CALLOUT_ALIASES: Record<string, string> = { note: "info", tip: "success", caution: "warning", danger: "error" };
-const CALLOUT_TYPES = ["info", "success", "warning", "error", ...Object.keys(CALLOUT_ALIASES)];
+const CALLOUT_TYPES = ["neutral", "info", "success", "warning", "error", ...Object.keys(CALLOUT_ALIASES)];
 
 /** The canonical callout type (`tip` is `success`), or null when the value is not a known type. */
 const calloutType = (value: string | null): string | null => {
@@ -103,13 +106,14 @@ const calloutType = (value: string | null): string | null => {
   return word && (CALLOUT_ALIASES[word] ?? word);
 };
 
-/** `quote-type`, `quote-title` and the bare `quote-icon`. A blockquote is a callout when any of them is set. */
+/** `quote-type`, `quote-title`, the bare `quote-icon` and the bare `quote-rounded`. A blockquote is a callout when any of them is set. */
 export function quoteAttrs(directives: Directive[]): QuoteAttrs {
-  const attrs: QuoteAttrs = { type: null, title: null, icon: false };
+  const attrs: QuoteAttrs = { type: null, title: null, icon: false, rounded: false };
   for (const { name, value } of directives) {
     if (name === "quote-type") attrs.type = calloutType(value);
     if (name === "quote-title" && value !== null && value !== "") attrs.title = value;
     if (name === "quote-icon") attrs.icon = true;
+    if (name === "quote-rounded" && value === null) attrs.rounded = true;
   }
   return attrs;
 }

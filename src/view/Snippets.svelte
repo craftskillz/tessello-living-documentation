@@ -339,15 +339,25 @@
               {#each TABLE_STYLES as style (style)}<option value={style}>{t(`snStyle_${style}`)}</option>{/each}
             </select>
           </label>
-          <div class="checks">
-            {#each TABLE_BORDERS as border (border)}
-              <label class="check"><input type="checkbox" checked={table.border === border} onchange={(event) => (table.border = event.currentTarget.checked ? border : "")} /> {t(`snBorder_${border}`)}</label>
-            {/each}
-            <label class="check"><input type="checkbox" bind:checked={table.rounded} /> {t("snRounded")}</label>
-            {#each TABLE_FILLS as fill (fill)}
-              <label class="check"><input type="checkbox" checked={table.fill === fill} onchange={(event) => (table.fill = event.currentTarget.checked ? fill : "")} /> {t(`snFill_${fill}`)}</label>
-            {/each}
-            <label class="check"><input type="checkbox" checked={table.checkboxes} onchange={(event) => setCheckboxes(table, event.currentTarget.checked)} /> {t("snCheckboxes")}</label>
+          <!-- One line per group: the boxes of a line exclude each other, except Other's. -->
+          <div class="option-groups">
+            <span class="group-name muted" id="sn-table-border">{t("snTableBorderGroup")}</span>
+            <div class="checks" role="group" aria-labelledby="sn-table-border">
+              {#each TABLE_BORDERS as border (border)}
+                <label class="check"><input type="checkbox" checked={table.border === border} onchange={(event) => (table.border = event.currentTarget.checked ? border : "")} /> {t(`snBorder_${border}`)}</label>
+              {/each}
+            </div>
+            <span class="group-name muted" id="sn-table-fill">{t("snTableFillGroup")}</span>
+            <div class="checks" role="group" aria-labelledby="sn-table-fill">
+              {#each TABLE_FILLS as fill (fill)}
+                <label class="check"><input type="checkbox" checked={table.fill === fill} onchange={(event) => (table.fill = event.currentTarget.checked ? fill : "")} /> {t(`snFill_${fill}`)}</label>
+              {/each}
+            </div>
+            <span class="group-name muted" id="sn-table-other">{t("snTableOtherGroup")}</span>
+            <div class="checks" role="group" aria-labelledby="sn-table-other">
+              <label class="check"><input type="checkbox" bind:checked={table.rounded} /> {t("snRounded")}</label>
+              <label class="check"><input type="checkbox" checked={table.checkboxes} onchange={(event) => setCheckboxes(table, event.currentTarget.checked)} /> {t("snCheckboxes")}</label>
+            </div>
           </div>
           <label class="field">
             {t("snTableColor")}
@@ -362,6 +372,7 @@
               class:table-style-intermediate={table.style === "intermediate"}
               class:table-fill-striped={table.fill === "striped"}
               class:table-fill-full={table.fill === "full"}
+              class:table-fill-header={table.fill === "header"}
               class:table-border-bordered={table.border === "bordered"}
               class:table-border-soft-bordered={table.border === "soft-bordered"}
               class:table-rounded={table.rounded}
@@ -484,11 +495,13 @@
           <label class="field">
             {t("snQuoteType")}
             <select bind:value={data.type}>
-              <option value="">{t("snQuoteNone")}</option>
               {#each QUOTE_TYPES as type (type)}<option value={type}>{t(`snQuote_${type}`)}</option>{/each}
             </select>
           </label>
-          <label class="check"><input type="checkbox" bind:checked={data.icon} /> {t("snShowIcon")}</label>
+          <div class="checks">
+            <label class="check"><input type="checkbox" bind:checked={data.icon} /> {t("snShowIcon")}</label>
+            <label class="check"><input type="checkbox" bind:checked={data.rounded} /> {t("snQuoteRounded")}</label>
+          </div>
           <label class="field">{t("snQuoteTitle")}<input type="text" bind:value={data.title} /></label>
           <label class="field">{t("snContent")}<textarea rows="6" bind:value={data.content} placeholder={texts.quote}></textarea></label>
         {:else if data.kind === "emojis"}
@@ -921,6 +934,12 @@
   .grid input:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  .option-groups {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.35rem 1rem;
+    align-items: baseline;
   }
   .checks {
     display: flex;

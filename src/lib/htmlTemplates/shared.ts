@@ -225,6 +225,14 @@ table.table-fill-striped tbody tr:nth-child(odd) {
   background-color: var(--tbl-accent-stripe, rgb(243 244 246));
 }
 
+/* Header: only the header row is filled; a color already gives it its soft tone, so Header deepens it toward the accent. */
+table.table-fill-header:not([class*="table-color-"]) thead th {
+  background-color: rgb(243 244 246);
+}
+table.table-fill-header[class*="table-color-"] thead th {
+  background-color: color-mix(in srgb, var(--tbl-accent) 30%, var(--tbl-accent-soft));
+}
+
 /* Borders draw their lines in --tbl-line: the color's accent; Softened borders a tone between it and the soft line (the color's soft accent, else the neutral row separator). */
 table.table-border-bordered {
   --tbl-line: var(--tbl-accent, rgb(209 213 219));
@@ -321,7 +329,7 @@ table:not(.table-border-bordered):not(.table-border-soft-bordered):not(.table-fi
 /* ── Callouts (quote-type / quote-title / quote-icon comments) ── */
 blockquote.ld-callout {
   --callout-accent: #9ca3af;
-  --callout-bg: #f9fafb;
+  --callout-bg: #f3f4f6;
   --callout-title-color: #374151;
   --callout-icon-color: #6b7280;
   border: none;
@@ -335,9 +343,10 @@ blockquote.ld-callout {
   margin-left: 0;
   margin-right: 0;
 }
-blockquote.ld-callout:not([class*="ld-callout-"]) {
-  border: 1px solid #e5e7eb;
-  border-left: 4px solid var(--callout-accent);
+/* Rounded box: a simple rounded frame in the accent's light tone, instead of the left band. */
+blockquote.ld-callout.ld-callout-rounded {
+  border: 1px solid color-mix(in srgb, var(--callout-accent) 40%, transparent);
+  border-radius: 0.5rem;
 }
 blockquote.ld-callout p {
   color: inherit;
