@@ -1015,6 +1015,12 @@
     if (!article) return;
     return drawDiagrams(article, { dark, failed: (reason) => t("diagramFailed", { reason }) });
   });
+  // The section editor's preview draws its diagrams like the reading, after each render of the draft.
+  $effect(() => {
+    previewHtml;
+    if (!preview) return;
+    return drawDiagrams(preview, { dark, failed: (reason) => t("diagramFailed", { reason }) });
+  });
 
   // Lines: each block of the article names the lines it comes from, after each render and each change of the setting.
   $effect(() => {

@@ -215,6 +215,24 @@ describe("the section editor's preview", () => {
     );
     assert.equal(page.url(), address);
   });
+
+  test("draws the section's Mermaid diagrams like the reading, and redraws them as the Markdown changes", async () => {
+    const { page } = await withProject({ "a.md": "# One\n\nSee below.\n\n```mermaid\ngraph TD\n  A[Start] --> B[End]\n```\n" });
+    const address = page.url();
+    await page.getByText("See below.").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Edit section" }).click();
+
+    const preview = page.getByRole("dialog", { name: "Edit section" }).getByRole("region", { name: "Preview" });
+    await preview.locator(".ld-mermaid svg").waitFor();
+    assert.ok((await preview.locator(".ld-mermaid svg").textContent())!.includes("Start"));
+
+    await page.getByRole("textbox", { name: "Markdown" }).getByText("B[End]").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("\n  B --> C[Later]");
+    await until(async () => ((await preview.locator(".ld-mermaid svg").textContent().catch(() => "")) ?? "").includes("Later"), "the redrawn diagram");
+    assert.equal(await preview.locator(".ld-mermaid-error").count(), 0);
+    assert.equal(page.url(), address);
+  });
 });
 
 describe("Format", () => {
