@@ -136,22 +136,27 @@ export const calloutIcon = (type: string | null): string => ICONS[type ?? ""] ??
 export interface ColumnOptions {
   ratio: string | null;
   verticalAlign: string | null;
-  textAlign: string | null;
+  horizontalAlign: string | null;
   gap: string | null;
+  /** A frame around each column: `soft` or `normal`; null for none. */
+  border: string | null;
+  /** The bare `rounded`: the frames' corners rounded. */
+  rounded: boolean;
 }
 
 export type ColumnComment = { kind: "open"; options: ColumnOptions } | { kind: "column" } | { kind: "close" };
 
 const VERTICAL_ALIGNS = ["top", "center", "bottom", "stretch"];
-const TEXT_ALIGNS = ["left", "center", "right", "justify"];
+const HORIZONTAL_ALIGNS = ["left", "center", "right", "stretch"];
 const GAPS = ["sm", "md", "lg"];
+const COLUMN_BORDERS = ["soft", "normal"];
 
 /** What a comment means to a column layout: `layout-columns: 2/1 | gap: lg`, `col`, `/layout-columns`. */
 export function parseColumnComment(comment: string): ColumnComment | null {
   if (/^\s*col\s*$/i.test(comment)) return { kind: "column" };
   if (/^\s*\/layout-columns\s*$/i.test(comment)) return { kind: "close" };
   if (!/^\s*layout-columns\b/i.test(comment)) return null;
-  const options: ColumnOptions = { ratio: null, verticalAlign: null, textAlign: null, gap: null };
+  const options: ColumnOptions = { ratio: null, verticalAlign: null, horizontalAlign: null, gap: null, border: null, rounded: false };
   for (const part of comment.trim().replace(/^layout-columns\s*:?\s*/i, "").split("|")) {
     const text = part.trim();
     const pair = /^([\w-]+)\s*:\s*(.+)$/.exec(text);
@@ -159,10 +164,14 @@ export function parseColumnComment(comment: string): ColumnComment | null {
       const key = pair[1]!.toLowerCase();
       const value = pair[2]!.trim().toLowerCase();
       if (key === "vertical-align") options.verticalAlign = oneOf(VERTICAL_ALIGNS, value) ?? options.verticalAlign;
-      else if (key === "text-align") options.textAlign = oneOf(TEXT_ALIGNS, value) ?? options.textAlign;
+      else if (key === "horizontal-align") options.horizontalAlign = oneOf(HORIZONTAL_ALIGNS, value) ?? options.horizontalAlign;
+      // The former `text-align` reads as the horizontal alignment it became; its `justify` is no longer offered.
+      else if (key === "text-align") options.horizontalAlign = oneOf(["left", "center", "right"], value) ?? options.horizontalAlign;
       else if (key === "gap") options.gap = oneOf(GAPS, value) ?? options.gap;
+      else if (key === "border") options.border = oneOf(COLUMN_BORDERS, value) ?? options.border;
       else if (key === "ratio") options.ratio = value.replace(/\s+/g, "");
-    } else if (/^\d+(\s*\/\s*\d+)*$/.test(text)) options.ratio = text.replace(/\s+/g, "");
+    } else if (/^rounded$/i.test(text)) options.rounded = true;
+    else if (/^\d+(\s*\/\s*\d+)*$/.test(text)) options.ratio = text.replace(/\s+/g, "");
   }
   return { kind: "open", options };
 }

@@ -604,6 +604,29 @@ describe("Snippets II: Mermaid, Layout and File attachment", () => {
     assert.equal(page.url(), address);
   });
 
+  test("a Layout's borders exclude each other, None by default; Rounded waits for a border", async () => {
+    const { page, host, disk } = await withProject({ "a.md": "# A\n\nFirst.\n" });
+    const address = page.url();
+    await startEditing(page);
+    await page.getByRole("button", { name: "Snippets" }).click();
+    const dialog = picker(page);
+    await dialog.getByRole("button", { name: "Layout", exact: true }).click();
+    const borders = dialog.getByRole("group", { name: "Border" });
+    const box = (name: string) => borders.getByRole("checkbox", { name, exact: true });
+    const rounded = dialog.getByRole("checkbox", { name: "Rounded" });
+    assert.deepEqual([await box("None").isChecked(), await box("Soft").isChecked(), await box("Normal").isChecked()], [true, false, false]);
+    assert.equal(await rounded.isDisabled(), true);
+
+    await box("Normal").check();
+    await box("Soft").check();
+    assert.deepEqual([await box("None").isChecked(), await box("Soft").isChecked(), await box("Normal").isChecked()], [false, true, false]);
+    await rounded.check();
+    await dialog.getByRole("button", { name: "Insert", exact: true }).click();
+    const layout = "<!-- layout-columns: border: soft | rounded -->\n\n<!-- col -->\n\nColumn 1\n\n<!-- col -->\n\nColumn 2\n\n<!-- /layout-columns -->";
+    await until(() => host.folders.read(disk, "a.md") === `# A\n\nFirst.\n\n${layout}\n`, "the layout on disk");
+    assert.equal(page.url(), address);
+  });
+
   test("a reopened Layout: Columns is disabled, Gap changes the header, the columns stay byte-identical", async () => {
     const source = "# A\n\n<!-- layout-columns: gap: sm -->\n\n<!-- col -->\n\nLeft *text*\n\n<!-- col -->\n\nRight text\n\n<!-- /layout-columns -->\n\nAfter.\n";
     const { page, host, disk } = await withProject({ "a.md": source });

@@ -251,13 +251,24 @@ describe("column layouts", () => {
 
   test("options become classes", () => {
     assert.match(
-      render(COLS("layout-columns: 1/1 | vertical-align: center | text-align: justify | gap: lg", "A", "B")),
-      /^<div class="ld-columns ld-valign-center ld-text-justify ld-gap-lg" style="grid-template-columns: 1fr 1fr;" data-src="\d+-\d+">/,
+      render(COLS("layout-columns: 1/1 | vertical-align: center | horizontal-align: stretch | gap: lg", "A", "B")),
+      /^<div class="ld-columns ld-valign-center ld-halign-stretch ld-gap-lg" style="grid-template-columns: 1fr 1fr;" data-src="\d+-\d+">/,
     );
   });
 
+  test("a border and rounded become classes; rounded alone draws nothing", () => {
+    assert.match(render(COLS("layout-columns: border: soft | rounded", "A", "B")), /^<div class="ld-columns ld-border-soft ld-rounded" style=/);
+    assert.match(render(COLS("layout-columns: 1/1 | border: normal", "A", "B")), /^<div class="ld-columns ld-border-normal" style=/);
+    assert.match(render(COLS("layout-columns: rounded | border: thick", "A", "B")), /^<div class="ld-columns" style=/);
+  });
+
+  test("a former text-align renders as the horizontal align; its justify is dropped", () => {
+    assert.match(render(COLS("layout-columns: text-align: right", "A", "B")), /^<div class="ld-columns ld-halign-right" style=/);
+    assert.match(render(COLS("layout-columns: text-align: justify", "A", "B")), /^<div class="ld-columns" style=/);
+  });
+
   test("invalid options are ignored", () => {
-    assert.match(render(COLS("layout-columns: 1/1 | vertical-align: middle | gap: xl", "A", "B")), /^<div class="ld-columns" style=/);
+    assert.match(render(COLS("layout-columns: 1/1 | vertical-align: middle | horizontal-align: justify | gap: xl", "A", "B")), /^<div class="ld-columns" style=/);
   });
 
   test("the grid's data-src runs from the opening comment to the end of the closing comment", () => {

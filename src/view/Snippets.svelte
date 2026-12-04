@@ -4,7 +4,7 @@
   import { onMount, tick } from "svelte";
   import { searchEmojis, EMOJI_GROUPS } from "../lib/emojis.ts";
   import { t, type MessageKey } from "../lib/i18n.ts";
-  import { ALIGNS, buildSnippet, CARD_COLORS, CARD_PALETTE, CARD_STYLES, COLUMN_COUNTS, GAPS, KANBAN_COLORS, MAX_TREE_LEVEL, MERMAID_CHARTS, moveColumn, movedColumn, movedRow, moveRow, newSnippet, NOTE_POSITIONS, parseSnippet, QUOTE_TYPES, SEQUENCE_ARROWS, SNIPPET_CATEGORIES, showsPreview, SWATCHES, type Swatch, type SnippetData, type SnippetKind, TABLE_BORDERS, TABLE_COLORS, TABLE_FILLS, TABLE_STYLES, TEXT_ALIGNS, VERTICAL_ALIGNS, WIDTHS } from "../lib/snippets.ts";
+  import { ALIGNS, buildSnippet, CARD_COLORS, COLUMN_BORDERS, CARD_PALETTE, CARD_STYLES, COLUMN_COUNTS, GAPS, KANBAN_COLORS, MAX_TREE_LEVEL, MERMAID_CHARTS, moveColumn, movedColumn, movedRow, moveRow, newSnippet, NOTE_POSITIONS, parseSnippet, QUOTE_TYPES, SEQUENCE_ARROWS, SNIPPET_CATEGORIES, showsPreview, SWATCHES, type Swatch, type SnippetData, type SnippetKind, TABLE_BORDERS, TABLE_COLORS, TABLE_FILLS, TABLE_STYLES, HORIZONTAL_ALIGNS, VERTICAL_ALIGNS, WIDTHS } from "../lib/snippets.ts";
   import { snippetTexts, type Heading, type SnippetFailure } from "./snippetDialog.ts";
 
   let {
@@ -599,10 +599,10 @@
             </select>
           </label>
           <label class="field">
-            {t("snTextAlign")}
-            <select bind:value={layout.textAlign}>
-              <option value="">{t("snTextAlignDefault")}</option>
-              {#each TEXT_ALIGNS as align (align)}<option value={align}>{t(`snAlign_${align}`)}</option>{/each}
+            {t("snHAlign")}
+            <select value={layout.horizontalAlign === "left" ? "" : layout.horizontalAlign} onchange={(event) => (layout.horizontalAlign = event.currentTarget.value as typeof layout.horizontalAlign)}>
+              <option value="">{t("snHAlign_left")}</option>
+              {#each HORIZONTAL_ALIGNS.filter((each) => each !== "left") as align (align)}<option value={align}>{t(`snHAlign_${align}`)}</option>{/each}
             </select>
           </label>
           <label class="field">
@@ -612,6 +612,20 @@
               {#each GAPS.filter((each) => each !== "md") as gap (gap)}<option value={gap}>{t(`snGap_${gap}`)}</option>{/each}
             </select>
           </label>
+          <!-- The border boxes exclude each other, None being the default; Rounded needs a border. -->
+          <div class="option-groups">
+            <span class="group-name muted" id="sn-columns-border">{t("snTableBorderGroup")}</span>
+            <div class="checks" role="group" aria-labelledby="sn-columns-border">
+              <label class="check"><input type="checkbox" checked={layout.border === ""} onchange={() => (layout.border = "")} /> {t("snColumnsBorder_none")}</label>
+              {#each COLUMN_BORDERS as border (border)}
+                <label class="check"><input type="checkbox" checked={layout.border === border} onchange={(event) => (layout.border = event.currentTarget.checked ? border : "")} /> {t(`snColumnsBorder_${border}`)}</label>
+              {/each}
+            </div>
+            <span class="group-name muted" id="sn-columns-other">{t("snTableOtherGroup")}</span>
+            <div class="checks" role="group" aria-labelledby="sn-columns-other">
+              <label class="check"><input type="checkbox" bind:checked={layout.rounded} disabled={layout.border === ""} /> {t("snRounded")}</label>
+            </div>
+          </div>
           <label class="field">{t("snRatio")}<input type="text" class="mono" bind:value={layout.ratio} placeholder={t("snRatioPlaceholder")} /></label>
           <p class="hint muted">{t("snLayoutHint")}</p>
         {:else if data.kind === "card"}

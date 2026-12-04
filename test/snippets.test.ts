@@ -16,7 +16,8 @@ import {
   NOTE_POSITIONS,
   COLUMN_COUNTS,
   VERTICAL_ALIGNS,
-  TEXT_ALIGNS,
+  HORIZONTAL_ALIGNS,
+  COLUMN_BORDERS,
   GAPS,
   EDITABLE_KINDS,
   TABLE_FILLS,
@@ -704,21 +705,21 @@ describe("layout columns", () => {
 
   test("4 columns with every option, in order", () => {
     assert.equal(
-      build(columnsOf({ count: 4, ratio: " 2/1/1/1 ", verticalAlign: "top", textAlign: "justify", gap: "lg" })),
-      "<!-- layout-columns: 2/1/1/1 | vertical-align: top | text-align: justify | gap: lg -->\n\n<!-- col -->\n\nColumn 1\n\n<!-- col -->\n\nColumn 2\n\n<!-- col -->\n\nColumn 3\n\n<!-- col -->\n\nColumn 4\n\n<!-- /layout-columns -->",
+      build(columnsOf({ count: 4, ratio: " 2/1/1/1 ", verticalAlign: "top", horizontalAlign: "stretch", gap: "lg" })),
+      "<!-- layout-columns: 2/1/1/1 | vertical-align: top | horizontal-align: stretch | gap: lg -->\n\n<!-- col -->\n\nColumn 1\n\n<!-- col -->\n\nColumn 2\n\n<!-- col -->\n\nColumn 3\n\n<!-- col -->\n\nColumn 4\n\n<!-- /layout-columns -->",
     );
-    assert.deepEqual([VERTICAL_ALIGNS, TEXT_ALIGNS, GAPS], [["top", "center", "bottom", "stretch"], ["left", "center", "right", "justify"], ["sm", "md", "lg"]]);
+    assert.deepEqual([VERTICAL_ALIGNS, HORIZONTAL_ALIGNS, GAPS], [["top", "center", "bottom", "stretch"], ["left", "center", "right", "stretch"], ["sm", "md", "lg"]]);
   });
 
   test("default options are omitted", () => {
-    assert.equal(build(columnsOf({ verticalAlign: "center", gap: "md" })).split("\n")[0], "<!-- layout-columns -->");
+    assert.equal(build(columnsOf({ verticalAlign: "center", horizontalAlign: "left", gap: "md" })).split("\n")[0], "<!-- layout-columns -->");
     assert.equal(build(columnsOf({ gap: "sm" })).split("\n")[0], "<!-- layout-columns: gap: sm -->");
   });
 
   test("a reopened layout keeps its columns byte for byte while options change", () => {
     const source = "<!-- layout-columns: 1/2 -->\n\n<!-- col -->\n\n**Left**   text\n\n<!-- col -->\n\n- a\n- b\n\n<!-- /layout-columns -->";
     const data = parseSnippet("columns", source) as ColumnsData;
-    assert.deepEqual({ ...data, body: "…" }, { kind: "columns", count: 2, ratio: "1/2", verticalAlign: "", textAlign: "", gap: "", body: "…" });
+    assert.deepEqual({ ...data, body: "…" }, { kind: "columns", count: 2, ratio: "1/2", verticalAlign: "", horizontalAlign: "", gap: "", border: "", rounded: false, body: "…" });
     assert.equal(build(data), source);
     assert.equal(
       build({ ...data, gap: "lg", ratio: "" }),
@@ -734,10 +735,27 @@ describe("layout columns", () => {
   });
 
   test("content before the first column makes a group", () => {
-    const source = "<!-- layout-columns: vertical-align: bottom | text-align: right -->\n\nintro\n\n<!-- col -->\n\nx\n\n<!-- /layout-columns -->";
+    const source = "<!-- layout-columns: vertical-align: bottom | horizontal-align: right -->\n\nintro\n\n<!-- col -->\n\nx\n\n<!-- /layout-columns -->";
     const data = parseSnippet("columns", source) as ColumnsData;
-    assert.deepEqual([data.count, data.verticalAlign, data.textAlign], [2, "bottom", "right"]);
+    assert.deepEqual([data.count, data.verticalAlign, data.horizontalAlign], [2, "bottom", "right"]);
     assert.equal(build(data), source);
+  });
+
+  test("a border, rounded or not, is written last and reopened; rounded without a border is not written", () => {
+    assert.equal(build(columnsOf({ gap: "lg", border: "soft", rounded: true })).split("\n")[0], "<!-- layout-columns: gap: lg | border: soft | rounded -->");
+    assert.equal(build(columnsOf({ border: "normal" })).split("\n")[0], "<!-- layout-columns: border: normal -->");
+    assert.equal(build(columnsOf({ rounded: true })).split("\n")[0], "<!-- layout-columns -->");
+    assert.deepEqual(COLUMN_BORDERS, ["soft", "normal"]);
+    const data = parseSnippet("columns", "<!-- layout-columns: border: normal | rounded -->\n\n<!-- col -->\n\nx\n\n<!-- /layout-columns -->") as ColumnsData;
+    assert.deepEqual([data.border, data.rounded], ["normal", true]);
+  });
+
+  test("a former text-align reopens as the horizontal align and is written as one", () => {
+    const data = parseSnippet("columns", "<!-- layout-columns: text-align: center -->\n\n<!-- col -->\n\nx\n\n<!-- /layout-columns -->") as ColumnsData;
+    assert.equal(data.horizontalAlign, "center");
+    assert.equal(build(data).split("\n")[0], "<!-- layout-columns: horizontal-align: center -->");
+    const justified = parseSnippet("columns", "<!-- layout-columns: text-align: justify -->\n\n<!-- col -->\n\nx\n\n<!-- /layout-columns -->") as ColumnsData;
+    assert.equal(justified.horizontalAlign, "");
   });
 });
 

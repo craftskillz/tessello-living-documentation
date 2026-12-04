@@ -830,14 +830,14 @@ function columns(root: MdastRoot, bodyStart: number): void {
     const openAt = at;
     at = close;
     if (groups.length === 0) continue;
-    const { ratio, verticalAlign, textAlign, gap } = open.options;
+    const { ratio, verticalAlign, horizontalAlign, gap, border, rounded } = open.options;
     out.push({
       type: "ldColumns",
       children: groups.map((group) => ({ type: "ldColumn", children: group, data: { hName: "div", hProperties: { className: ["ld-column"] } } })),
       data: {
         hName: "div",
         hProperties: {
-          className: ["ld-columns", ...(verticalAlign ? [`ld-valign-${verticalAlign}`] : []), ...(textAlign ? [`ld-text-${textAlign}`] : []), ...(gap ? [`ld-gap-${gap}`] : [])],
+          className: ["ld-columns", ...(verticalAlign ? [`ld-valign-${verticalAlign}`] : []), ...(horizontalAlign ? [`ld-halign-${horizontalAlign}`] : []), ...(gap ? [`ld-gap-${gap}`] : []), ...(border ? [`ld-border-${border}`] : []), ...(border && rounded ? ["ld-rounded"] : [])],
           style: `grid-template-columns: ${gridTemplate(ratio, groups.length)};`,
           dataSrc: `${bodyStart + nodes[openAt]!.position!.start.offset!}-${bodyStart + nodes[close]!.position!.end.offset!}`,
         },

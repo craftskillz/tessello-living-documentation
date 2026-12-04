@@ -54,10 +54,19 @@ img.ld-image-align-right { margin-left: auto; margin-right: 0; }
 .ld-columns.ld-valign-stretch > .ld-column > :last-child { flex: 1 1 auto; }
 .ld-columns.ld-gap-sm { gap: 0.5rem; }
 .ld-columns.ld-gap-lg { gap: 2rem; }
-.ld-columns.ld-text-left .ld-column { text-align: left; }
-.ld-columns.ld-text-center .ld-column { text-align: center; }
-.ld-columns.ld-text-right .ld-column { text-align: right; }
-.ld-columns.ld-text-justify .ld-column { text-align: justify; }
+.ld-columns.ld-halign-center > .ld-column { text-align: center; }
+.ld-columns.ld-halign-right > .ld-column { text-align: right; }
+.ld-columns:is(.ld-halign-center, .ld-halign-right) > .ld-column > :not(p, h1, h2, h3, h4, h5, h6, hr, [class*="-width-"], [class*="-align-"]) { box-sizing: border-box; width: fit-content; max-width: 100%; }
+.ld-columns.ld-halign-center > .ld-column > :not(p, h1, h2, h3, h4, h5, h6, hr, [class*="-width-"], [class*="-align-"]) { margin-left: auto; margin-right: auto; }
+.ld-columns.ld-halign-right > .ld-column > :not(p, h1, h2, h3, h4, h5, h6, hr, [class*="-width-"], [class*="-align-"]) { margin-left: auto; margin-right: 0; }
+.ld-columns.ld-halign-center > .ld-column img:not([class*="ld-image-align-"]) { margin-left: auto; margin-right: auto; }
+.ld-columns.ld-halign-right > .ld-column img:not([class*="ld-image-align-"]) { margin-left: auto; margin-right: 0; }
+.ld-columns:is(.ld-halign-center, .ld-halign-right) > .ld-column :is(pre, table) { text-align: left; }
+.ld-columns.ld-halign-stretch > .ld-column > :not([class*="-width-"]) { box-sizing: border-box; width: 100%; }
+.ld-columns.ld-halign-stretch > .ld-column img:not([class*="ld-image-width-"]) { display: block; width: 100%; }
+.ld-columns:is(.ld-border-soft, .ld-border-normal) > .ld-column { box-sizing: border-box; padding: 0.75rem 1rem; border: 1px solid var(--doc-td-borders, #e5e7eb); }
+.ld-columns.ld-border-normal > .ld-column { border-color: var(--doc-th-borders, #d1d5db); }
+.ld-columns.ld-rounded > .ld-column { border-radius: 0.5rem; }
 .ld-column { min-width: 0; }
 .ld-column > :first-child { margin-top: 0; }
 .ld-column > :last-child { margin-bottom: 0; }

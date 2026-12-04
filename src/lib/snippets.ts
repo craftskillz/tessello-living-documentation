@@ -156,7 +156,7 @@ export type SnippetData =
   | { kind: "anchor-doc-link"; text: string; path: string; anchor: string }
   | { kind: "image"; alt: string; url: string; width: Width; align: Align }
   | { kind: "mermaid"; chart: MermaidChart; pieTitle: string; pie: { label: string; value: number }[]; timelineTitle: string; timeline: { period: string; event: string }[]; tree: { level: number; label: string; decorator: string; note: string }[]; sequence: SequenceRow[] }
-  | { kind: "columns"; count: number; ratio: string; verticalAlign: "" | "top" | "center" | "bottom" | "stretch"; textAlign: "" | "left" | "center" | "right" | "justify"; gap: "" | "sm" | "md" | "lg"; body: string | null }
+  | { kind: "columns"; count: number; ratio: string; verticalAlign: "" | "top" | "center" | "bottom" | "stretch"; horizontalAlign: "" | "left" | "center" | "right" | "stretch"; gap: "" | "sm" | "md" | "lg"; border: "" | "soft" | "normal"; rounded: boolean; body: string | null }
   /** `body`: the content of a reopened card, kept byte for byte; null for a new one (a placeholder). `style` "" is plain. */
   | { kind: "card"; title: string; style: CardStyle; color: CardColor; width: Width; align: Align; body: string | null }
   | { kind: "attachment"; text: string; url: string };
@@ -173,7 +173,8 @@ export const SEQUENCE_ARROWS: readonly SequenceArrow[] = ["->>", "-->>", "--x", 
 export const NOTE_POSITIONS: readonly NotePosition[] = ["left of", "right of", "over"];
 export const COLUMN_COUNTS: readonly number[] = [2, 3, 4];
 export const VERTICAL_ALIGNS: readonly ("top" | "center" | "bottom" | "stretch")[] = ["top", "center", "bottom", "stretch"];
-export const TEXT_ALIGNS: readonly ("left" | "center" | "right" | "justify")[] = ["left", "center", "right", "justify"];
+export const COLUMN_BORDERS: readonly ("soft" | "normal")[] = ["soft", "normal"];
+export const HORIZONTAL_ALIGNS: readonly ("left" | "center" | "right" | "stretch")[] = ["left", "center", "right", "stretch"];
 export const GAPS: readonly ("sm" | "md" | "lg")[] = ["sm", "md", "lg"];
 /** The deepest level of a Mermaid tree view row. */
 export const MAX_TREE_LEVEL = 6;
@@ -234,7 +235,7 @@ export function newSnippet(kind: SnippetKind, texts: SnippetTexts): SnippetData 
     case "anchor-doc-link": return { kind, text: "", path: "", anchor: "" };
     case "image": return { kind, alt: "", url: "", width: "", align: "" };
     case "attachment": return { kind, text: "", url: "" };
-    case "columns": return { kind, count: 2, ratio: "", verticalAlign: "", textAlign: "", gap: "", body: null };
+    case "columns": return { kind, count: 2, ratio: "", verticalAlign: "", horizontalAlign: "", gap: "", border: "", rounded: false, body: null };
     case "card": return { kind, title: "", style: "", color: "", width: "", align: "", body: null };
     case "mermaid": return {
       kind, chart: "pie", pieTitle: texts.mermaid.pieTitle, pie: texts.mermaid.pie.map((each) => ({ ...each })),
@@ -415,8 +416,10 @@ function buildColumns(data: ColumnsData, texts: SnippetTexts): string {
   const options = [
     data.ratio.trim(),
     data.verticalAlign && data.verticalAlign !== "center" ? `vertical-align: ${data.verticalAlign}` : "",
-    data.textAlign ? `text-align: ${data.textAlign}` : "",
+    data.horizontalAlign && data.horizontalAlign !== "left" ? `horizontal-align: ${data.horizontalAlign}` : "",
     data.gap && data.gap !== "md" ? `gap: ${data.gap}` : "",
+    data.border ? `border: ${data.border}` : "",
+    data.border && data.rounded ? "rounded" : "",
   ].filter(Boolean);
   const header = options.length > 0 ? `<!-- layout-columns: ${options.join(" | ")} -->` : "<!-- layout-columns -->";
   if (data.body !== null) return `${header}${data.body}<!-- /layout-columns -->`;
@@ -711,7 +714,8 @@ function parseColumns(markdown: string): ColumnsData {
   const pick = <T extends string>(options_: readonly T[], value: string | null | undefined): T | "" => (value && isOneOf(options_, value) ? value : "");
   return {
     kind: "columns", count, ratio: options?.ratio ?? "", body,
-    verticalAlign: pick(VERTICAL_ALIGNS, options?.verticalAlign), textAlign: pick(TEXT_ALIGNS, options?.textAlign), gap: pick(GAPS, options?.gap),
+    verticalAlign: pick(VERTICAL_ALIGNS, options?.verticalAlign), horizontalAlign: pick(HORIZONTAL_ALIGNS, options?.horizontalAlign), gap: pick(GAPS, options?.gap),
+    border: pick(COLUMN_BORDERS, options?.border), rounded: options?.rounded ?? false,
   };
 }
 

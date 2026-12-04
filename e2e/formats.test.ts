@@ -91,6 +91,81 @@ describe("layout and tables", () => {
     assert.ok(title.y - callout.y < 40, "the callout's content stays at its top");
     assert.equal(page.url(), address);
   });
+
+  const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8z8Dwn4GBgYGJAQoAHxcCAr7ZKX0AAAAASUVORK5CYII=", "base64"));
+  const aligned = (align: string) => ({
+    "a.md": [
+      "# Alpha",
+      "",
+      `<!-- layout-columns: horizontal-align: ${align} -->`,
+      "<!-- col -->",
+      "![Pic](pic.png)",
+      "",
+      "<!-- quote-type: neutral -->",
+      "> Short",
+      "",
+      "<!-- col -->",
+      "Other column",
+      "<!-- /layout-columns -->",
+      "",
+    ].join("\n"),
+    "pic.png": png,
+  });
+  const middle = (rect: { x: number; width: number }) => rect.x + rect.width / 2;
+
+  for (const [align, place] of [["center", middle], ["right", (rect: { x: number; width: number }) => rect.x + rect.width]] as const) {
+    test(`horizontal-align ${align} moves the image and shrinks the callout to its content`, async () => {
+      const { page } = await withProject(aligned(align));
+      const address = page.url();
+      await open(page);
+      await page.waitForFunction(() => document.querySelector<HTMLImageElement>("article img")?.naturalWidth! > 0);
+
+      const column = await box(page, ".ld-column:nth-child(1)");
+      const image = await box(page, ".ld-column:nth-child(1) img");
+      const callout = await box(page, ".ld-column:nth-child(1) .ld-callout");
+      assert.ok(callout.width < column.width / 2, `callout ${callout.width} in a column of ${column.width}`);
+      for (const [name, rect] of [["image", image], ["callout", callout]] as const) {
+        assert.ok(Math.abs(place(rect) - place(column)) < 2, `${name} ${place(rect)} vs column ${place(column)}`);
+      }
+      assert.equal(page.url(), address);
+    });
+  }
+
+  test("a border frames each column, normal darker than soft; rounded rounds its corners", async () => {
+    const layout = (options: string) => [`<!-- layout-columns: ${options} -->`, "<!-- col -->", "Left", "", "<!-- col -->", "Right", "<!-- /layout-columns -->"].join("\n");
+    const { page } = await withProject({ "a.md": ["# Alpha", "", layout("border: soft"), "", layout("border: normal | rounded"), "", layout("rounded"), ""].join("\n") });
+    const address = page.url();
+    await open(page);
+    await page.getByRole("heading", { level: 1, name: "Alpha" }).waitFor();
+
+    const frames = await page.locator(".ld-columns > .ld-column:first-child").evaluateAll((columns) =>
+      columns.map((column) => {
+        const style = getComputedStyle(column);
+        return { width: style.borderTopWidth, style: style.borderTopStyle, color: style.borderTopColor, radius: style.borderTopLeftRadius };
+      }),
+    );
+    const [soft, normal, none] = frames;
+    assert.deepEqual([soft!.style, soft!.width, normal!.style, normal!.width], ["solid", "1px", "solid", "1px"]);
+    assert.notEqual(soft!.color, normal!.color, "normal is not the soft grey");
+    assert.equal(soft!.radius, "0px");
+    assert.ok(parseFloat(normal!.radius) > 4, `rounded corner ${normal!.radius}`);
+    assert.deepEqual([none!.style, none!.radius], ["none", "0px"], "rounded without a border draws nothing");
+    assert.equal(page.url(), address);
+  });
+
+  test("horizontal-align stretch widens the image and the callout to the column", async () => {
+    const { page } = await withProject(aligned("stretch"));
+    const address = page.url();
+    await open(page);
+    await page.waitForFunction(() => document.querySelector<HTMLImageElement>("article img")?.naturalWidth! > 0);
+
+    const column = await box(page, ".ld-column:nth-child(1)");
+    for (const selector of ["img", ".ld-callout"]) {
+      const rect = await box(page, `.ld-column:nth-child(1) ${selector}`);
+      assert.ok(Math.abs(rect.width - column.width) < 2, `${selector} ${rect.width} vs column ${column.width}`);
+    }
+    assert.equal(page.url(), address);
+  });
 });
 
 describe("code", () => {
