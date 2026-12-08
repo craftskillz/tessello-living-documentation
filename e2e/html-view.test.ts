@@ -37,7 +37,7 @@ const GUIDE = [
   "<!-- quote-type: info -->",
   "> Careful",
   "",
-  "A <todo> marker.",
+  "A <# todo #> marker.",
   "",
   "![pic](pic.png)",
   "",

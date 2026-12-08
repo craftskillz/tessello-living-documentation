@@ -10,7 +10,7 @@
   import { formatList, parseList } from "../lib/projectSettings.ts";
   import { DEFAULT_TABLE_ACCENTS, type TableColorName, type TablePalette } from "../lib/tablePalette.ts";
   import { TABLE_COLORS } from "../lib/snippets.ts";
-  import { normalizeTagNames, splitTagNames } from "../lib/tagMarkers.ts";
+  import { joinSuggestions, normalizeSuggestions, splitSuggestions } from "../lib/tagMarkers.ts";
 
   let {
     folderName,
@@ -26,8 +26,8 @@
     syncFailed,
     softBreaks,
     visibility,
-    tagNames,
-    ontagnames,
+    markerSuggestions,
+    onmarkersuggestions,
     tablePalette,
     ontablepalette,
     onconnectrepository,
@@ -63,10 +63,10 @@
     softBreaks: boolean;
     /** The Tree's two lists: the extensions of the other files it shows, the names it treats as hidden. */
     visibility: TreeVisibility;
-    /** The Tag names suggested when inserting a Tag marker. */
-    tagNames: string[];
-    /** The User changed the Tag names (already valid and normalized). */
-    ontagnames: (names: string[]) => void;
+    /** The texts suggested when inserting a Tag marker. */
+    markerSuggestions: string[];
+    /** The User changed the suggestions (already valid and normalized). */
+    onmarkersuggestions: (texts: string[]) => void;
     /** The accents the User changed for the five table colours. */
     tablePalette: TablePalette;
     /** The User picked a colour or restored the defaults (the palette holds only the colours that differ from the defaults). */
@@ -91,15 +91,15 @@
     else change(next);
   }
 
-  /** The names the User typed that are not valid; the field keeps what they typed until it is fixed. */
-  let invalidTags = $state<string[]>([]);
+  /** The suggestions the User typed that are not valid; the field keeps what they typed until it is fixed. */
+  let invalidSuggestions = $state<string[]>([]);
 
-  function commitTags(input: HTMLInputElement) {
-    const { names, invalid } = normalizeTagNames(splitTagNames(input.value));
-    invalidTags = invalid;
+  function commitSuggestions(input: HTMLInputElement) {
+    const { texts, invalid } = normalizeSuggestions(splitSuggestions(input.value));
+    invalidSuggestions = invalid;
     if (invalid.length > 0) return;
-    if (names.join(", ") === tagNames.join(", ")) input.value = tagNames.join(", ");
-    else ontagnames(names);
+    if (joinSuggestions(texts) === joinSuggestions(markerSuggestions)) input.value = joinSuggestions(markerSuggestions);
+    else onmarkersuggestions(texts);
   }
 
   /** Commits a picked colour (on `change`, not while the picker is dragged); the default accent is not kept in the palette. */
@@ -274,21 +274,21 @@
     <p class="hint muted">{t("treeExcludedHint", { list: formatList(DEFAULT_VISIBILITY.excluded) })}</p>
     <div class="restore"><button type="button" aria-label={t("restoreDefaultsOf", { field: t("treeExcluded") })} onclick={() => onexcluded(DEFAULT_VISIBILITY.excluded)}>{t("restoreDefaults")}</button></div>
     <label class="field">
-      {t("tagNames")}
+      {t("markerSuggestions")}
       <input
         type="text"
         class="mono"
-        value={tagNames.join(", ")}
+        value={joinSuggestions(markerSuggestions)}
         spellcheck="false"
         autocomplete="off"
-        onchange={(event) => commitTags(event.currentTarget)}
+        onchange={(event) => commitSuggestions(event.currentTarget)}
         onkeydown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();
         }}
       />
     </label>
-    <p class="hint muted">{t("tagNamesHint")}</p>
-    {#if invalidTags.length > 0}<p class="invalid" role="alert">{t("tagNamesInvalid", { list: invalidTags.join(", ") })}</p>{/if}
+    <p class="hint muted">{t("markerSuggestionsHint")}</p>
+    {#if invalidSuggestions.length > 0}<p class="invalid" role="alert">{t("markerSuggestionsInvalid", { list: invalidSuggestions.join(" ; ") })}</p>{/if}
     <fieldset>
       <legend>{t("tableColors")}</legend>
       <div class="swatches">

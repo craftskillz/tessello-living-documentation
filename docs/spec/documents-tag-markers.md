@@ -1,10 +1,10 @@
 # Documents: tag markers
 
-Atlas page: `features/documents/tags.md` (business rules R1–R13). Atlas answers: Q-035 to Q-040. Rules of the original not changed here are kept (syntax R1, normalization R5, write position R6, removal counting R9).
+Atlas page: `features/documents/tags.md` (business rules R1–R13). Atlas answers: Q-035 to Q-040. The syntax is the Module's own (ADR 0014, decided with the User, 2026-12-08); the other rules of the original not changed here are kept (write position R6, removal counting R9).
 
-1. **Marker** = an unclosed tag whose name is not a standard HTML element and is not closed anywhere in the Document. Shown as a small yellow pill with the tag name (cut at about 20 characters); the whole tag, free text included, on hover. No **b** glyph.
+1. **Marker** = `<# text #>`: `<#`, a text on one line, `#>`; the first `#>` closes it. The text is trimmed; an empty one (`<##>`) is no marker. Found in the text of the Markdown, never in code, comments, raw inline regions (`<code>`, `<pre>`…) or HTML blocks; `\<#` shows the characters. A marker split by inline formatting is not one. Shown as a small yellow pill with the text (cut at 20 characters, no space before the ellipsis); the marker as written on hover. No **b** glyph. A lone tag such as `<add-footnote>` is no marker.
 2. **Locating the click** uses the rendered block's source position and the offset inside the block, not a search for the clicked text. Insertion is allowed in table cells; refused in code, diagrams, compare blocks and Kanban boards. No "appears several times" refusal.
-3. **Insert and Remove** write with the version check. On a conflict the Document is re-read and the action retried once at the same spot if its text is unchanged; otherwise "This passage changed on disk; try again". Other failures show a message.
-4. **Suggestions**: the names in Project settings › **Tag names**, plus names already used as markers in the Project.
-5. **Project settings › Tag names**: invalid names are shown with an error naming them; the settings cannot be saved until fixed. Same normalization as the original (brackets removed, lower case, duplicates removed, order kept).
+3. **Insert and Remove** write with the version check. Insert writes `<# text #>`, the typed text's runs of spaces collapsed; a text holding a line break, `<#` or `#>` is refused. On a conflict the Document is re-read and the action retried once at the same spot if its text is unchanged; otherwise "This passage changed on disk; try again". Other failures show a message.
+4. **Suggestions**: the texts in Project settings › **Tag marker suggestions**, plus the texts already used as markers in the Project (case ignored, first spelling kept).
+5. **Project settings › Tag marker suggestions**: texts separated by semicolons, stored in `tagSuggestions`. Invalid texts (a line break, `<#`, `#>` or a semicolon) are shown with an error naming them; the settings cannot be saved until fixed. Normalization: `<# #>` removed, spaces collapsed, duplicates removed (case ignored), order kept.
 6. Markers show in the reading view, the section preview and the HTML view. Export and printing are not in v1.

@@ -254,73 +254,61 @@ describe("board rendering", () => {
 });
 
 describe("Tag markers", () => {
-  const pill = (tag: string, title: string, src: string, label = tag) =>
-    `<mark class="ld-tag-marker" title="${title}" data-tag="${tag}" data-src="${src}">${label}</mark>`;
+  const pill = (text: string, title: string, src: string, label = text) =>
+    `<mark class="ld-tag-marker" title="${title}" data-tag="${text}" data-src="${src}">${label}</mark>`;
 
-  test("a lone unknown tag is a pill, titled with the whole tag", () => {
-    // "Hello " is 6 characters, "<add-footnote>" 14 more.
-    assert.equal(render("Hello <add-footnote>world.\n"), `<p data-src="0-26">Hello ${pill("add-footnote", "<add-footnote>", "6-20")}world.</p>`);
+  test("<# text #> is a pill showing its text, titled with the marker as written", () => {
+    // "Hello " is 6 characters, "<# add footnote #>" 18 more.
+    assert.equal(render("Hello <# add footnote #>world.\n"), `<p data-src="0-30">Hello ${pill("add footnote", "<# add footnote #>", "6-24")}world.</p>`);
   });
 
-  test("free text stays in the title; the name keeps its case", () => {
-    assert.equal(render("<rewrite-section in three parts>, <Add-Footnote>\n"), `<p data-src="0-48">${pill("rewrite-section", "<rewrite-section in three parts>", "0-32")}, ${pill("Add-Footnote", "<Add-Footnote>", "34-48")}</p>`);
+  test("the text keeps its case and its characters; the spaces around it do not count", () => {
+    assert.equal(render("<#Vérifie : 40 % ?#>, <#  todo  #>\n"), `<p data-src="0-34">${pill("Vérifie : 40 % ?", "<#Vérifie : 40 % ?#>", "0-20")}, ${pill("todo", "<#  todo  #>", "22-34")}</p>`);
   });
 
-  test("a tag inside raw inline code, pre, script, style or textarea is no pill", () => {
-    for (const raw of ["code", "pre", "script", "style", "textarea"]) {
-      assert.doesNotMatch(render(`Use <${raw}><todo></${raw}> here, and <Code><later é></Code>.\n`), /ld-tag-marker/, raw);
+  test("a long text is cut in the pill and whole in the title", () => {
+    const text = "complète avec un exemple concret";
+    assert.equal(render(`<# ${text} #>\n`), `<p data-src="0-38">${pill(text, `<# ${text} #>`, "0-38", "complète avec un ex…")}</p>`);
+  });
+
+  test("an empty marker, a marker over two lines and lone tags are no pills", () => {
+    for (const source of ["<##> and <#   #>\n", "<# one\ntwo #>\n", "Hello <add-footnote> and <todo>\n", "<add-footnote>\n"]) {
+      assert.doesNotMatch(render(source), /ld-tag-marker/, source);
     }
-    assert.match(render("<code>x</code> then <todo>\n"), /data-tag="todo"/);
   });
 
-  test("free text with accents, which is text to the parser, is a pill too", () => {
-    // "A <generate-image : la scène>" : the tag is 2-29.
-    assert.equal(render("A <generate-image : la scène>\n"), `<p data-src="0-29">A ${pill("generate-image", "<generate-image : la scène>", "2-29", "generate-image")}</p>`);
+  test("a marker inside raw inline code, pre, script, style or textarea is no pill", () => {
+    for (const raw of ["code", "pre", "script", "style", "textarea"]) {
+      assert.doesNotMatch(render(`Use <${raw}><# todo #></${raw}> here.\n`), /ld-tag-marker/, raw);
+    }
+    assert.match(render("<code>x</code> then <# todo #>\n"), /data-tag="todo"/);
   });
 
-  test("a long name is cut in the pill and whole in the title", () => {
-    const name = "abcdefghij-klmnopqrstuvwxy";
-    assert.equal(render(`<${name}>\n`), `<p data-src="0-28">${pill(name, `<${name}>`, "0-28", "abcdefghij-klmnopqr…")}</p>`);
+  test("code, fenced code, comments and HTML blocks never hold markers", () => {
+    assert.equal(render("`<# todo #>`\n\n```\n<# todo #>\n```\n\n<!-- <# todo #> -->\n\n<div>\n<# todo #>\n</div>\n").includes("ld-tag-marker"), false);
   });
 
-  test("an HTML element is not a marker", () => {
-    for (const tag of ["p", "span", "br", "details"]) assert.equal(render(`a <${tag}> b\n`).includes("ld-tag-marker"), false, tag);
+  test("an escaped marker is plain text", () => {
+    assert.equal(render("\\<# todo #>\n").includes("ld-tag-marker"), false);
+    assert.equal(render("&lt;# todo #&gt;\n").includes("ld-tag-marker"), false);
   });
 
-  test("a tag closed anywhere in the Document, even in code, is not a marker", () => {
-    assert.equal(render("a <foo> b\n\n```\n</foo>\n```\n").includes("ld-tag-marker"), false);
+  test("a marker split by inline formatting is no pill", () => {
+    assert.equal(render("<# see *this* #>\n").includes("ld-tag-marker"), false);
   });
 
-  test("code, fenced code and comments never hold markers", () => {
-    assert.equal(render("`<add-footnote>`\n\n```\n<add-footnote>\n```\n\n<!-- <add-footnote> -->\n").includes("ld-tag-marker"), false);
-  });
-
-  test("an escaped or entity-written tag is plain text", () => {
-    assert.equal(render("\\<add-footnote>\n").includes("ld-tag-marker"), false);
-    assert.equal(render("&lt;add-footnote&gt;\n").includes("ld-tag-marker"), false);
-  });
-
-  test("a marker works in a table cell, a heading, a list, a quote and a compare block, after an entity too", () => {
-    assert.match(render("| a |\n|---|\n| <todo> |\n"), /<td data-src="\d+-\d+"><mark class="ld-tag-marker".*?data-src="14-20">todo<\/mark>/);
-    assert.match(render("# Title <todo>\n"), /<h1 id="title" data-src="0-14">Title <mark.*?data-src="8-14">todo<\/mark><\/h1>/);
-    assert.match(render("- <todo>\n"), /<li data-src="0-8"><mark.*?data-src="2-8">/);
-    assert.match(render("> a\n> <todo>\n"), /<mark.*?data-src="6-12">todo<\/mark>/);
-    assert.match(render(":::compare\n<todo>\n:::\n"), /ld-compare-render[^>]*>\s*<p data-src="11-17"><mark.*?data-src="11-17">todo/);
-    assert.match(render("Tom &amp; Jerry <todo>\n"), /<mark.*?data-src="16-22">todo/);
-  });
-
-  test("a line holding a tag is an HTML block: it becomes a paragraph of pills and the text between", () => {
-    assert.equal(render("<add-footnote>\n"), `<p data-src="0-14">${pill("add-footnote", "<add-footnote>", "0-14")}</p>`);
-    assert.equal(render("<add-footnote>\nHello world\n"), `<p data-src="0-26">${pill("add-footnote", "<add-footnote>", "0-14")}\nHello world</p>`);
-  });
-
-  test("an HTML block without a marker stays out, and so do its other tags and comments", () => {
-    assert.equal(render("<div>\nhi\n</div>\n"), "");
-    assert.equal(render("<todo>\n<!-- c -->\n<b>x</b>\n"), `<p data-src="0-26">${pill("todo", "<todo>", "0-6")}\nx</p>`);
+  test("a marker works at the start of a line, in a table cell, a heading, a list, a quote and a compare block, after an entity too", () => {
+    assert.equal(render("<# todo #>\nHello\n"), `<p data-src="0-16">${pill("todo", "<# todo #>", "0-10")}\nHello</p>`);
+    assert.match(render("| a |\n|---|\n| <# todo #> |\n"), /<td data-src="\d+-\d+"><mark class="ld-tag-marker".*?data-src="14-24">todo<\/mark>/);
+    assert.match(render("# Title <# todo #>\n"), /<h1 id="title" data-src="0-18">Title <mark.*?data-src="8-18">todo<\/mark><\/h1>/);
+    assert.match(render("- <# todo #>\n"), /<li data-src="0-12"><mark.*?data-src="2-12">/);
+    assert.match(render("> a\n> <# todo #>\n"), /<mark.*?data-src="6-16">todo<\/mark>/);
+    assert.match(render(":::compare\n<# todo #>\n:::\n"), /ld-compare-render[^>]*>\s*<p data-src="11-21"><mark.*?data-src="11-21">todo/);
+    assert.match(render("Tom &amp; Jerry <# todo #>\n"), /<mark.*?data-src="16-26">todo/);
   });
 
   test("the heading's id ignores the pill", () => {
-    assert.match(render("# Plan <todo>\n"), /<h1 id="plan" /);
+    assert.match(render("# Plan <# todo #>\n"), /<h1 id="plan" /);
   });
 });
 
@@ -535,13 +523,13 @@ describe("locating a click", () => {
     const [from, to] = String(owner.properties.dataSrc).split("-").map(Number);
     return locateClick(tree, { from: from!, to: to! }, visible(owner).indexOf(clicked));
   }
-  const insertAt = (text: string, at: number) => applyEdits(text, [{ range: { from: at, to: at }, text: "<rewrite-section>" }]);
+  const insertAt = (text: string, at: number) => applyEdits(text, [{ range: { from: at, to: at }, text: "<# rewrite-section #>" }]);
 
   test("the offset right before the clicked character, inserted with applyEdits", () => {
     const text = "Hello unique-zebra world today.";
     const located = click(text, "world");
     assert.deepEqual(located, { at: 19 });
-    assert.equal(insertAt(text, 19), "Hello unique-zebra <rewrite-section>world today.");
+    assert.equal(insertAt(text, 19), "Hello unique-zebra <# rewrite-section #>world today.");
   });
 
   test("the frontmatter counts", () => {
@@ -582,9 +570,9 @@ describe("locating a click", () => {
   });
 
   test("text after a pill in the same paragraph", () => {
-    assert.deepEqual(click("Do <todo> then act\n", "then"), { at: 10 });
-    assert.deepEqual(click("Do <todo> then act\n", "act"), { at: 15 });
-    assert.deepEqual(click("Do <todo> then\nact\n", "act", true), { at: 15 });
+    assert.deepEqual(click("Do <# todo #> then act\n", "then"), { at: 14 });
+    assert.deepEqual(click("Do <# todo #> then act\n", "act"), { at: 19 });
+    assert.deepEqual(click("Do <# todo #> then\nact\n", "act", true), { at: 19 });
   });
 
   test("with every newline a line break, the text keeps its place", () => {
@@ -597,7 +585,7 @@ describe("locating a click", () => {
     assert.deepEqual(click("x `y` z\n", "y"), { refused: true });
     assert.deepEqual(click(":::compare\nHello there\n:::\n", "there"), { refused: true });
     assert.deepEqual(click('<div data-ld-kanban data-columns="To do" data-colors=""></div>\n', "To do"), { refused: true });
-    assert.deepEqual(click("Do <todo> then\n", "todo"), { refused: true });
+    assert.deepEqual(click("Do <# todo #> then\n", "todo"), { refused: true });
     const tree = renderDocumentTree(parseDocument("```mermaid\ngraph TD\n```\n", "a.md"), "a.md", {}, { softBreaks: false });
     const diagram = descendants(tree).find((el) => el.properties.dataMermaid !== undefined)!;
     const [from, to] = String(diagram.properties.dataSrc).split("-").map(Number);
@@ -608,12 +596,12 @@ describe("locating a click", () => {
     assert.equal(click("Text[^1]\n\n[^1]: Note\n", "1"), null);
   });
 
-  test("the markers of a Document, in order, with the name as written", () => {
-    // "A " is 2, "<b-one>" 2-9, " and " 9-14, "<c-two free text>" 14-31.
-    const tree = renderDocumentTree(parseDocument("A <B-one> and <c-two free text> end\n", "a.md"), "a.md", {}, { softBreaks: false });
+  test("the markers of a Document, in order, with their text as written", () => {
+    // "A " is 2, "<# B one #>" 2-13, " and " 13-18, "<#c two, free text#>" 18-38.
+    const tree = renderDocumentTree(parseDocument("A <# B one #> and <#c two, free text#> end\n", "a.md"), "a.md", {}, { softBreaks: false });
     assert.deepEqual(markersOf(tree), [
-      { name: "B-one", range: { from: 2, to: 9 } },
-      { name: "c-two", range: { from: 14, to: 31 } },
+      { text: "B one", range: { from: 2, to: 13 } },
+      { text: "c two, free text", range: { from: 18, to: 38 } },
     ]);
   });
 });

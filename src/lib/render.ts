@@ -16,7 +16,7 @@ import type { DocumentModel } from "./document.ts";
 import type { TextRange } from "./edits.ts";
 import { calloutIcon, gridTemplate, parseColumnComment, type Directive, parseDirective, quoteAttrs, type QuoteAttrs, sizeAttrs, tableAttrs, parseCardComment, widthClassOf } from "./directives.ts";
 import { type KanbanBlock, parseKanbanBlock } from "./kanban.ts";
-import { isMarkerName, pillLabel, TAG_SOURCE } from "./tagMarkers.ts";
+import { MARKER_SOURCE, markerText, pillLabel } from "./tagMarkers.ts";
 import { headingId, resolveImage, resolveLink } from "./links.ts";
 import { checkOfCell } from "./tableChecks.ts";
 import { cellContentRange } from "./tables.ts";
@@ -44,9 +44,8 @@ type Pass = {
   kanban: boolean;
   /** Whether the View draws the board itself: the Kanban block is then left out instead of previewed. */
   board: boolean;
-  /** The text this pass parses (offsets of its nodes are in it), and the whole Document's, for closing tags. */
+  /** The text this pass parses (offsets of its nodes are in it). */
   text: string;
-  documentText: string;
   /** Every newline of a paragraph is a line break (the Project setting), not only two trailing spaces. */
   softBreaks: boolean;
   /** Links and Project/external images keep their target as written in the Markdown, in `data-md` (the HTML view's editing). */
@@ -96,8 +95,7 @@ export function renderDocumentTree(
   options: { frontmatter?: boolean; softBreaks: boolean; board?: boolean; sourceTargets?: boolean },
 ): Root {
   const all = { ...ENGLISH, ...labels };
-  const documentText = `${model.frontmatterText ?? ""}\n${model.body}`;
-  const tree = renderTree(model.body, path, model.bodyStart, all, "ld-", { documentText, topLevel: true, softBreaks: options.softBreaks, board: options.board ?? false, sourceTargets: options.sourceTargets ?? false });
+  const tree = renderTree(model.body, path, model.bodyStart, all, "ld-", { topLevel: true, softBreaks: options.softBreaks, board: options.board ?? false, sourceTargets: options.sourceTargets ?? false });
   if (options.frontmatter && model.frontmatterText !== null && model.frontmatterEnd !== null) {
     const fence = "`".repeat(Math.max(3, ...(model.frontmatterText.match(/`+/g) ?? []).map((run) => run.length + 1)));
     const block = renderTree(`${fence}yaml\n${model.frontmatterText}\n${fence}`, path, 0, all, "ld-frontmatter-", { softBreaks: false });
@@ -109,9 +107,8 @@ export function renderDocumentTree(
 
 /** `text` starts at offset `bodyStart` of the Document. Each `:::compare` region is rendered apart, then swapped in. */
 /**
- * `documentText`: the whole Document's text, for closing tags (`text` by default). `topLevel`: the pass of the Document
- * itself, not of a `:::compare` or the frontmatter (only it shows a Kanban block). `softBreaks`: the Project setting.
- * `board`: the View draws the board, so the Kanban block is left out.
+ * `topLevel`: the pass of the Document itself, not of a `:::compare` or the frontmatter (only it shows a Kanban
+ * block). `softBreaks`: the Project setting. `board`: the View draws the board, so the Kanban block is left out.
  */
 function renderTree(
   text: string,
@@ -119,17 +116,17 @@ function renderTree(
   bodyStart: number,
   labels: RenderLabels,
   clobberPrefix: string,
-  { documentText = text, topLevel = false, softBreaks, board = false, sourceTargets = false }: { documentText?: string; topLevel?: boolean; softBreaks: boolean; board?: boolean; sourceTargets?: boolean },
+  { topLevel = false, softBreaks, board = false, sourceTargets = false }: { topLevel?: boolean; softBreaks: boolean; board?: boolean; sourceTargets?: boolean },
 ): Root {
   const regions = compareRegions(text);
   const rendered = regions.map((region, index) => {
     const source = region.inner.endsWith("\n") ? region.inner.slice(0, -1) : region.inner;
-    const inner = renderTree(source, path, bodyStart + region.innerFrom, labels, `${clobberPrefix}compare-${index}-`, { documentText, softBreaks, sourceTargets });
+    const inner = renderTree(source, path, bodyStart + region.innerFrom, labels, `${clobberPrefix}compare-${index}-`, { softBreaks, sourceTargets });
     return compareElement(source, inner, labels, region, bodyStart);
   });
   const masked = maskCompares(text, regions);
   const compares = new Map(regions.map((region, index) => [region.from, index]));
-  const pass: Pass = { path, bodyStart, compares, rendered, kanban: topLevel, board, text, documentText, softBreaks, sourceTargets };
+  const pass: Pass = { path, bodyStart, compares, rendered, kanban: topLevel, board, text, softBreaks, sourceTargets };
   return pipeline(labels, clobberPrefix).processSync({ value: masked, data: pass }).result as Root;
 }
 
@@ -651,38 +648,33 @@ function textPiece(node: Text, aligned: ReturnType<typeof align>, from: number, 
   return { type: "text", value, position: { start: positionAt(base + aligned.starts[from]!), end: positionAt(base + aligned.ends[to - 1]!) } };
 }
 
-// ---- Tag markers: lone tags of unknown names, found on the Markdown tree so code and comments never hold one ----
+// ---- Tag markers: `<# text #>` in the text of the Markdown tree, so code and comments never hold one (ADR 0014) ----
 
-const loneTag = (): RegExp => new RegExp(TAG_SOURCE, "g");
+const markerPattern = (): RegExp => new RegExp(MARKER_SOURCE, "g");
 const RAW_OPENING = /^<(pre|code|script|style|textarea)\b[^>]*>$/i;
 
-type Tag = { text: string; name: string; free: string | undefined };
-
-/** The pill of a tag whose range in the Document is `from` to `to` (offsets of the pass's text). */
-function pill({ name, free }: Tag, from: number, to: number, bodyStart: number): Nodes {
-  const title = free === undefined || free === "" ? `<${name}>` : `<${name} ${free.trim()}>`;
+/** The pill of the marker written `written` (whose text is `text`) from `from` to `to` (offsets of the pass's text). */
+function pill(written: string, text: string, from: number, to: number, bodyStart: number): Nodes {
   return {
     type: "ldMarker",
-    children: [{ type: "text", value: pillLabel(name) }],
-    data: { hName: "mark", hProperties: { className: ["ld-tag-marker"], title, dataTag: name, dataSrc: `${bodyStart + from}-${bodyStart + to}` } },
+    children: [{ type: "text", value: pillLabel(text) }],
+    data: { hName: "mark", hProperties: { className: ["ld-tag-marker"], title: written, dataTag: text, dataSrc: `${bodyStart + from}-${bodyStart + to}` } },
   } as never;
 }
 
-const tagOf = (match: RegExpExecArray): Tag => ({ text: match[0], name: match[1]!, free: match[2] });
-
-/** Turns lone marker tags of inline `html`, `text` and block `html` nodes into pills; skips code, comments and Kanban. */
-function tagMarkers(root: MdastRoot, { text, documentText, bodyStart }: Pass): void {
-  const isMarker = (tag: Tag) => isMarkerName(tag.name, documentText);
+/** Turns the markers of `text` nodes into pills; skips code, raw inline regions, comments and HTML blocks. */
+function tagMarkers(root: MdastRoot, { text, bodyStart }: Pass): void {
   /** A bare `<br>` (`<br/>`, `<br />`), the one raw HTML tag kept inline: the usual way to break a line in a table cell. */
   const LINE_BREAK = /^<br\s*\/?>$/i;
-  const walk = (parent: Parents, flow: boolean): void => {
+  const walk = (parent: Parents): void => {
     const out: Nodes[] = [];
     /** The raw region (`<code>`, `<pre>`…) written inline and still open: what it holds is never a marker. */
     let raw: string | null = null;
     for (const node of parent.children as Nodes[]) {
       const from = node.position?.start.offset;
       const to = node.position?.end.offset;
-      if (!flow && node.type === "html") {
+      const inline = !(parent.type === "root" || parent.type === "blockquote" || parent.type === "listItem" || (parent.type as string).startsWith("ld"));
+      if (inline && node.type === "html") {
         const opening = RAW_OPENING.exec(node.value);
         if (raw === null && opening) raw = opening[1]!.toLowerCase();
         else if (raw !== null && new RegExp(`^</${raw}\\s*>$`, "i").test(node.value)) raw = null;
@@ -691,69 +683,36 @@ function tagMarkers(root: MdastRoot, { text, documentText, bodyStart }: Pass): v
         out.push(node);
         continue;
       }
-      if (node.type === "html" && !flow && LINE_BREAK.test(node.value)) {
+      if (node.type === "html" && inline && LINE_BREAK.test(node.value)) {
         out.push({ type: "break" });
-      } else if (node.type === "html" && !flow) {
-        const match = new RegExp(`^${TAG_SOURCE}$`).exec(node.value);
-        const tag = match && tagOf(match);
-        out.push(tag && isMarker(tag) ? pill(tag, from, to, bodyStart) : node);
-      } else if (node.type === "html") {
-        out.push(parseKanbanBlock(node.value) ? node : htmlBlock(node, from, to));
       } else if (node.type === "text") {
         out.push(...splitText(node, text.slice(from, to), from));
       } else {
-        if ("children" in node) walk(node as Parents, node.type === "root" || node.type === "blockquote" || node.type === "listItem" || (node.type as string).startsWith("ld"));
+        if ("children" in node) walk(node as Parents);
         out.push(node);
       }
     }
     parent.children = out as never;
   };
 
-  /** The paragraph of pills and text an HTML block holds, or the block itself when it holds no marker. */
-  function htmlBlock(node: Html, from: number, to: number): Nodes {
-    const source = text.slice(from, to);
-    const kept = node.value.replace(/<!--[\s\S]*?-->|<(pre|code|script|style|textarea)\b[\s\S]*?<\/\1\s*>/gi, "");
-    const children: Nodes[] = [];
-    let cursor = 0;
-    let found = 0;
-    let plain = "";
-    const flush = () => {
-      if (plain !== "") children.push({ type: "text", value: plain.replace(/\n\s*\n/g, "\n") });
-      plain = "";
-    };
-    for (const match of kept.matchAll(loneTag())) {
-      plain += kept.slice(cursor, match.index).replace(/<[^>]*>/g, "");
-      cursor = match.index + match[0].length;
-      const tag = tagOf(match);
-      if (!isMarker(tag)) continue;
-      const at = source.indexOf(tag.text, found);
-      flush();
-      children.push(at < 0 ? pill(tag, from, to, bodyStart) : pill(tag, from + at, from + at + tag.text.length, bodyStart));
-      found = Math.max(at, 0) + tag.text.length;
-    }
-    if (children.length === 0) return node;
-    plain += kept.slice(cursor).replace(/<[^>]*>/g, "");
-    flush();
-    return { type: "paragraph", children, position: node.position } as never;
-  }
-
-  /** `node` is a text node written as `source` from offset `from`: pills for the marker tags really written there. */
+  /** `node` is a text node written as `source` from offset `from`: pills for the markers really written there. */
   function splitText(node: Text, source: string, from: number): Nodes[] {
     const value = node.value;
-    const written = [...source.matchAll(loneTag())];
+    const written = [...source.matchAll(markerPattern())];
     const aligned = align(value, source);
     let next = 0;
     const out: Nodes[] = [];
     let cursor = 0;
-    for (const match of value.matchAll(loneTag())) {
+    for (const match of value.matchAll(markerPattern())) {
       const at = written.findIndex((each, index) => index >= next && each[0] === match[0]);
       if (at < 0) continue;
       next = at + 1;
       const start = written[at]!.index;
-      const tag = tagOf(match);
-      if (!isMarker(tag) || /(^|[^\\])(\\\\)*\\$/.test(source.slice(0, start))) continue;
+      const said = markerText(match[1]!);
+      // An empty marker says nothing; `\<#` shows the characters themselves.
+      if (said === "" || /(^|[^\\])(\\\\)*\\$/.test(source.slice(0, start))) continue;
       if (match.index > cursor) out.push(textPiece(node, aligned, cursor, match.index, value.slice(cursor, match.index)));
-      out.push(pill(tag, from + start, from + start + tag.text.length, bodyStart));
+      out.push(pill(match[0], said, from + start, from + start + match[0].length, bodyStart));
       cursor = match.index + match[0].length;
     }
     if (cursor === 0) return [node];
@@ -761,7 +720,7 @@ function tagMarkers(root: MdastRoot, { text, documentText, bodyStart }: Pass): v
     return out;
   }
 
-  walk(root, true);
+  walk(root);
 }
 
 /**
@@ -966,15 +925,15 @@ const firstParagraph = (node: Element): Element | null => {
 
 // ---- clicking in a rendered Document: where in the Document's text a click lands ----
 
-/** The Tag-marker pills of a rendered Document, in order: the name as written and the range of the tag. */
-export function markersOf(tree: Root): { name: string; range: TextRange }[] {
-  const found: { name: string; range: TextRange }[] = [];
+/** The Tag-marker pills of a rendered Document, in order: the marker's text and the range of the marker. */
+export function markersOf(tree: Root): { text: string; range: TextRange }[] {
+  const found: { text: string; range: TextRange }[] = [];
   const walk = (node: Root | Element): void => {
     for (const child of node.children as ElementContent[]) {
       if (child.type !== "element") continue;
       if (hasClass(child, "ld-tag-marker") && child.properties.dataTag !== undefined) {
         const [from, to] = String(child.properties.dataSrc).split("-").map(Number);
-        found.push({ name: String(child.properties.dataTag), range: { from: from!, to: to! } });
+        found.push({ text: String(child.properties.dataTag), range: { from: from!, to: to! } });
       } else walk(child);
     }
   };

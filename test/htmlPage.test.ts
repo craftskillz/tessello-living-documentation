@@ -152,7 +152,7 @@ describe("templates", () => {
 
 describe("directives, footnotes and markers come out as in the reading view", () => {
   test("a callout, a column layout and a Tag marker", () => {
-    const page = build("## One\n\n<!-- quote-type: info -->\n> Careful\n\n<!-- layout-columns -->\nLeft\n<!-- column -->\nRight\n<!-- /layout-columns -->\n\nA <todo> here\n");
+    const page = build("## One\n\n<!-- quote-type: info -->\n> Careful\n\n<!-- layout-columns -->\nLeft\n<!-- column -->\nRight\n<!-- /layout-columns -->\n\nA <# todo #> here\n");
     assert.match(page.html, /<blockquote class="ld-callout ld-callout-info"/);
     assert.match(page.html, /<div class="ld-columns"/);
     assert.match(page.html, /<mark class="ld-tag-marker"/);
@@ -280,7 +280,7 @@ describe("standalone mode", () => {
   });
 
   test("source ranges are removed", () => {
-    const page = build("# T\n\nLead <todo>\n\n## One\n\n- a\n", { standalone: standalone() });
+    const page = build("# T\n\nLead <# todo #>\n\n## One\n\n- a\n", { standalone: standalone() });
     assert.doesNotMatch(page.html, /data-src/);
     assert.match(page.html, /<mark class="ld-tag-marker"/);
   });

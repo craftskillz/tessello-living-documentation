@@ -41,7 +41,7 @@ What a Project records about its Documents beyond their text (order, hidden entr
 _Avoid_: Config, settings (these name the Module's own preferences)
 
 **Project settings**:
-The settings of one Project that the original kept in its Admin page (for example the suggested Tag marker names), stored in the Project's `.living-doc.json` and edited from the Project switcher; the ones about how a Document reads (every newline as a line break) from the settings cog of the Document header.
+The settings of one Project that the original kept in its Admin page (for example the suggested Tag marker texts), stored in the Project's `.living-doc.json` and edited from the Project switcher; the ones about how a Document reads (every newline as a line break) from the settings cog of the Document header.
 _Avoid_: Admin, configuration, preferences (the User's own view preferences, kept by the Module)
 
 **AI skill**:
@@ -71,7 +71,7 @@ The keywords of a Document, listed in its Frontmatter `tags` field and shown as 
 _Avoid_: Labels, keywords; never "tag" alone for a Tag marker
 
 **Tag marker**:
-A lone opening tag written inside a Document's text (`<add-footnote>`, `<rewrite-section in three parts>`), an instruction left for an LLM, shown as a yellow pill in the reading view.
+A directive for the `write-with-me` skill written inside a Document's text as `<# text #>` (`<# add footnote #>`, `<# rewrite-section in three parts #>`), shown as a yellow pill in the reading view (ADR 0014).
 _Avoid_: Tag (alone), annotation, instruction tag
 
 **Annotation**:

@@ -68,16 +68,16 @@ describe("Kanban", () => {
 });
 
 describe("tag markers", () => {
-  test("a tag shows as a pill holding the whole tag in its title; a details element is not a pill", async () => {
+  test("a marker shows as a pill holding the whole marker in its title; lone tags and a details element are not pills", async () => {
     const { page } = await withProject({
-      "a.md": "# Alpha\n\nHello <add-footnote>world.\n\n<rewrite-section in three parts>\n\n<details><summary>More</summary>inside</details>\n",
+      "a.md": "# Alpha\n\nHello <# add-footnote #>world.\n\n<# rewrite-section in three parts #>\n\nOld <todo> tag.\n\n<details><summary>More</summary>inside</details>\n",
     });
     const address = page.url();
     await open(page);
     const pills = page.locator(".ld-tag-marker");
     await pills.first().waitFor();
-    assert.deepEqual(await pills.allTextContents(), ["add-footnote", "rewrite-section"]);
-    assert.equal(await pills.nth(1).getAttribute("title"), "<rewrite-section in three parts>");
+    assert.deepEqual(await pills.allTextContents(), ["add-footnote", "rewrite-section in…"]);
+    assert.equal(await pills.nth(1).getAttribute("title"), "<# rewrite-section in three parts #>");
     const style = await pills.first().evaluate((el) => getComputedStyle(el));
     assert.equal(style.cursor, "help");
     assert.notEqual(style.backgroundColor, "rgba(0, 0, 0, 0)");

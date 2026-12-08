@@ -27,7 +27,7 @@
   import { Conflict, documentFile, FOLDER_MANIFEST, isInsideReserved, isReservedFolder, NotFound, Refused, refusalOf, type Deletion, type DocumentText, type Project, type RefusalReason, type TreeDocument, type TreeEntry, type TreeFolder, type TreeVisibility } from "../lib/project.ts";
   import { entryMapper } from "../lib/links.ts";
   import { compileLabelFilter, NO_LABEL_FILTER, type LabelFilter } from "../lib/labels.ts";
-  import { DEFAULT_SETTINGS, readSettings, setExcluded, setShownExtensions, setSoftBreaks, setTablePalette, setTagNames, SETTINGS_FILE, type ProjectSettings } from "../lib/projectSettings.ts";
+  import { DEFAULT_SETTINGS, readSettings, setExcluded, setShownExtensions, setSoftBreaks, setMarkerSuggestions, setTablePalette, SETTINGS_FILE, type ProjectSettings } from "../lib/projectSettings.ts";
   import { createProjects, DEFAULT_READING, FolderRefused, MAX_FAVORITES, SIDEBAR_WIDTH, TOC_WIDTH, type DisplayPreferences, type Favorite, type GrantState, type ListedProject, type ProjectInfo, projectLabel, type ReadingPreferences, type ReconnectResult, type SyncEntry } from "../lib/projects.ts";
   import { tablePaletteCss, type TablePalette } from "../lib/tablePalette.ts";
   import ProjectSettingsPanel from "./ProjectSettings.svelte";
@@ -39,7 +39,7 @@
   import { createLiveSearch, documentsIn, filterTree, searchProject, titleResults, type SearchResult } from "../lib/search.ts";
   import { renderDocument, renderDocumentTree, locateClick, kanbanBlockOf } from "../lib/render.ts";
   import { createTableTicks } from "./tableTicks.ts";
-  import { insertMarker, removeMarker, toggleCheck, usedMarkerNames } from "../lib/markerWrites.ts";
+  import { insertMarker, removeMarker, toggleCheck, usedMarkerTexts } from "../lib/markerWrites.ts";
   import { type CardPlace, type ColumnEdit, type ColumnsFailure, createCard, InvalidColumns, loadBoard, moveCard, type Column, type Removal, saveColumns, TakenColumn } from "../lib/board.ts";
   import { columnFolder, type CardTexts } from "../lib/kanban.ts";
   import EditColumns from "./EditColumns.svelte";
@@ -683,15 +683,15 @@
     }
   }
 
-  /** Shows the Tag names at once, then keeps them; if they cannot be kept, the disk's come back with a message. */
-  async function changeTagNames(names: string[]) {
+  /** Shows the marker suggestions at once, then keeps them; if they cannot be kept, the disk's come back with a message. */
+  async function changeMarkerSuggestions(texts: string[]) {
     if (!project) return;
     const asked = project;
     const previous = settings;
     const edit = ++settingEdits;
-    settings = { ...settings, tagNames: names };
+    settings = { ...settings, markerSuggestions: texts };
     try {
-      await setTagNames(asked, names);
+      await setMarkerSuggestions(asked, texts);
     } catch (reason) {
       if (project !== asked) return;
       if (edit === settingEdits) settings = previous;
@@ -2643,8 +2643,8 @@
             base={() => (blockActionsOn ? current : null)}
             editing={() => editOpen}
             locate={(block, offset) => (model && path ? locateClick(renderDocumentTree(model, path, renderLabels, renderOptions), block, offset) : null)}
-            names={settings.tagNames}
-            loadUsed={() => usedMarkerNames(project!, tree, settings.softBreaks)}
+            suggested={settings.markerSuggestions}
+            loadUsed={() => usedMarkerTexts(project!, tree, settings.softBreaks)}
             oninsert={(text, at, tag, block) => void writeMarker(t("tmInsertFailed"), (asked, file) => insertMarker(asked, file, text, at, tag, block))}
             onremove={(text, range) => void writeMarker(t("tmRemoveFailed"), (asked, file) => removeMarker(asked, file, text, range))}
           />
@@ -3062,8 +3062,8 @@
     onreconnectrepository={reconnectRepository}
     ondisconnectrepository={() => void disconnectRepository()}
     onsoftbreaks={(on) => void changeSoftBreaks(on)}
-    tagNames={settings.tagNames}
-    ontagnames={(names) => void changeTagNames(names)}
+    markerSuggestions={settings.markerSuggestions}
+    onmarkersuggestions={(texts) => void changeMarkerSuggestions(texts)}
     tablePalette={settings.tablePalette}
     ontablepalette={(palette) => void changeTablePalette(palette)}
     onshown={(list) => void changeVisibility({ ...settings.visibility, shownExtensions: list }, (asked) => setShownExtensions(asked, list))}

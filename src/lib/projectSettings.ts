@@ -2,7 +2,7 @@
 // format (docs/adr/0003): other keys and their order stay as written.
 
 import type { Json } from "@tessello/sdk";
-import { normalizeTagNames } from "./tagMarkers.ts";
+import { normalizeSuggestions } from "./tagMarkers.ts";
 import { normalizePalette, type TablePalette } from "./tablePalette.ts";
 import { DEFAULT_VISIBILITY, NotFound, type Project, Refused, type TreeVisibility } from "./project.ts";
 
@@ -14,14 +14,14 @@ export interface ProjectSettings {
   softBreaks: boolean;
   /** The Tree's `treeShownExtensions` and `treeExcluded`: which files it shows and which names count as hidden. */
   visibility: TreeVisibility;
-  /** The original's `tagSuggestions`: the Tag names offered when inserting a marker (normalized; invalid entries dropped). */
-  tagNames: string[];
+  /** The original's `tagSuggestions`: the texts offered when inserting a Tag marker (normalized; invalid entries dropped). */
+  markerSuggestions: string[];
   /** The `colorPalette` key: the accents the User chose for the five predefined table colours (`#rrggbb` by name; a colour missing from it keeps today's). */
   tablePalette: TablePalette;
 }
 
 /** What a Project without the file, or with a malformed one, has: the original's defaults. */
-export const DEFAULT_SETTINGS: ProjectSettings = { softBreaks: true, visibility: DEFAULT_VISIBILITY, tagNames: [], tablePalette: {} };
+export const DEFAULT_SETTINGS: ProjectSettings = { softBreaks: true, visibility: DEFAULT_VISIBILITY, markerSuggestions: [], tablePalette: {} };
 
 /** The settings file with its version; null when it does not exist. Other read failures propagate. */
 const readFile = (project: Project) =>
@@ -66,7 +66,7 @@ export async function readSettings(project: Project): Promise<ProjectSettings> {
       shownExtensions: shown ? normalizeExtensions(shown) : DEFAULT_VISIBILITY.shownExtensions,
       excluded: excluded ? normalizeNames(excluded) : DEFAULT_VISIBILITY.excluded,
     },
-    tagNames: tags ? normalizeTagNames(tags).names : [],
+    markerSuggestions: tags ? normalizeSuggestions(tags).texts : [],
     tablePalette: normalizePalette(data?.colorPalette),
   };
 }
@@ -106,8 +106,8 @@ export const setShownExtensions = (project: Project, list: string[]) => changeSe
 /** Sets the names of the folders and files, at any depth, the Tree treats as hidden (trimmed, no empty item). */
 export const setExcluded = (project: Project, list: string[]) => changeSetting(project, "treeExcluded", normalizeNames(list));
 
-/** Sets the Project's Tag names (normalized: brackets off, lower case, duplicates and invalid names out). */
-export const setTagNames = (project: Project, names: string[]) => changeSetting(project, "tagSuggestions", normalizeTagNames(names).names);
+/** Sets the Project's Tag marker suggestions (normalized: `<# #>` off, spaces collapsed, duplicates and invalid texts out). */
+export const setMarkerSuggestions = (project: Project, texts: string[]) => changeSetting(project, "tagSuggestions", normalizeSuggestions(texts).texts);
 
 /**
  * Sets the accents of the five table colours, written in colour order with only the valid entries. An empty palette

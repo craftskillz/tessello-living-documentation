@@ -4,7 +4,7 @@
   import type { TextRange } from "../lib/edits.ts";
   import { t } from "../lib/i18n.ts";
   import type { DocumentText } from "../lib/project.ts";
-  import { parseTagInput } from "../lib/tagMarkers.ts";
+  import { parseMarkerInput } from "../lib/tagMarkers.ts";
   import { textNodes } from "./highlights.ts";
 
   let {
@@ -13,7 +13,7 @@
     base,
     editing,
     locate,
-    names,
+    suggested,
     loadUsed,
     oninsert,
     onremove,
@@ -26,9 +26,9 @@
     editing: () => boolean;
     /** Where a click lands: `block` is the data-src range of the innermost block, `offset` the visible characters before it. */
     locate: (block: TextRange, offset: number) => { at: number } | { refused: true } | null;
-    /** The Tag names of the Project settings. */
-    names: string[];
-    /** The names already used as markers in the Project. */
+    /** The marker texts suggested by the Project settings. */
+    suggested: string[];
+    /** The texts already used as markers in the Project. */
     loadUsed: () => Promise<string[]>;
     oninsert: (base: DocumentText, at: number, tag: string, block: TextRange) => void;
     onremove: (base: DocumentText, range: TextRange) => void;
@@ -36,7 +36,7 @@
 
   type Popup =
     | { kind: "insert"; x: number; y: number; base: DocumentText; at: number; block: TextRange }
-    | { kind: "remove"; x: number; y: number; base: DocumentText; name: string; range: TextRange };
+    | { kind: "remove"; x: number; y: number; base: DocumentText; text: string; range: TextRange };
 
   let popup = $state.raw<Popup | null>(null);
   let input = $state("");
@@ -46,7 +46,7 @@
   let field = $state<HTMLInputElement>();
   let removeButton = $state<HTMLButtonElement>();
 
-  const suggestions = $derived([...names, ...used.filter((name) => !names.includes(name))]);
+  const suggestions = $derived([...suggested, ...used.filter((text) => !suggested.some((each) => each.toLowerCase() === text.toLowerCase()))]);
 
   const rangeOf = (source: Element): TextRange | null => {
     const found = /^(\d+)-(\d+)$/.exec(source.getAttribute("data-src") ?? "");
@@ -90,7 +90,7 @@
     if (pill && range) {
       event.preventDefault();
       reset();
-      popup = { kind: "remove", x: event.clientX, y: event.clientY, base: text, name: (pill.dataset.tag ?? "").toLowerCase(), range };
+      popup = { kind: "remove", x: event.clientX, y: event.clientY, base: text, text: pill.dataset.tag ?? "", range };
       return;
     }
     event.preventDefault();
@@ -146,7 +146,7 @@
   function submit(event: Event) {
     event.preventDefault();
     if (popup?.kind !== "insert") return;
-    const parsed = parseTagInput(input);
+    const parsed = parseMarkerInput(input);
     if (!parsed) {
       invalid = true;
       return;
@@ -185,21 +185,20 @@
         <fieldset>
           <legend>{t("tmInsertTitle")}</legend>
           <label class="field">
-            <span class="visually-hidden">{t("tmName")}</span>
+            <span class="visually-hidden">{t("tmText")}</span>
             <input
               type="text"
-              class="mono"
               bind:this={field}
               bind:value={input}
               placeholder={t("tmPlaceholder")}
-              list="tag-name-suggestions"
+              list="tag-marker-suggestions"
               spellcheck="false"
               autocomplete="off"
               oninput={() => (invalid = false)}
             />
           </label>
-          <datalist id="tag-name-suggestions">
-            {#each suggestions as name (name)}<option value={name}></option>{/each}
+          <datalist id="tag-marker-suggestions">
+            {#each suggestions as text (text)}<option value={text}></option>{/each}
           </datalist>
           {#if invalid}<p class="invalid" role="alert">{t("tmInvalid")}</p>{/if}
         </fieldset>
@@ -207,8 +206,8 @@
       </form>
     </div>
   {:else}
-    <div class="ld-form popup" role="dialog" aria-label={t("tmRemoveTitle", { name: popup.name })} bind:this={element} style:left="{left(popup.x)}px" style:top="{top(popup.y)}px">
-      <p class="question">{t("tmRemoveTitle", { name: popup.name })}</p>
+    <div class="ld-form popup" role="dialog" aria-label={t("tmRemoveTitle", { text: popup.text })} bind:this={element} style:left="{left(popup.x)}px" style:top="{top(popup.y)}px">
+      <p class="question">{t("tmRemoveTitle", { text: popup.text })}</p>
       <div class="actions">
         <button type="button" bind:this={removeButton} onclick={remove}>{t("remove")}</button>
         <button type="button" onclick={() => (popup = null)}>{t("cancel")}</button>

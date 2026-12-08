@@ -9,7 +9,7 @@ The behavior settled for the port, feature by feature, as decided in the grillin
 | [Documents: tree](documents-tree.md) | settled 2026-11-21 |
 | [Documents: reading and editing](documents-reading-and-editing.md) | settled 2026-11-22 |
 | [Documents: snippets](documents-snippets.md) | settled 2026-11-22 |
-| [Documents: tag markers](documents-tag-markers.md) | settled 2026-11-22 |
+| [Documents: tag markers](documents-tag-markers.md) | settled 2026-11-22, syntax `<# … #>` 2026-12-08 |
 | [Templates](templates.md) | settled 2026-11-22 |
 | [Favorites](favorites.md) | settled 2026-11-22 |
 | [Annotations](annotations.md) | settled 2026-11-22 |

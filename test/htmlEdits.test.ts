@@ -52,7 +52,7 @@ describe("blockToMarkdown reads back what the renderer produces", () => {
     "Pic ![x](images/a.png) here.",
     'Pic ![x](images/a.png "t") here.',
     "Pic ![x](https://example.com/a.png) here.",
-    "A <todo> marker.",
+    "A <# todo #> marker.",
     "A **bold [link](?doc=a)** and *`code`*.",
     "Fact[^1] here.\n\n[^1]: note",
     "## Two *em*",
@@ -234,7 +234,7 @@ describe("cellToMarkdown", () => {
   test("a plain cell and the inline Markdown of a paragraph", () => {
     assert.equal(cellMarkdown("| Plain |\n| - |\n"), "Plain");
     assert.equal(cellMarkdown("| a **b** *c* ~~d~~ `e` [f](?doc=a) |\n| - |\n"), "a **b** *c* ~~d~~ `e` [f](?doc=a)");
-    assert.equal(cellMarkdown("| - |\n| - |\n| A <todo> note |\n", 1), "A <todo> note");
+    assert.equal(cellMarkdown("| - |\n| - |\n| A <# todo #> note |\n", 1), "A <# todo #> note");
   });
 
   test("a pipe is written back escaped, in text and in inline code", () => {
@@ -273,7 +273,7 @@ describe("cellToMarkdown", () => {
       "| H1 | **H2** | `p\\|q` |",
       "| :--- | :---: | ---: |",
       "| a\\|b | l1<br>l2 | [x](?doc=a) |",
-      "|  | ![i](images/a.png) | A <todo> |",
+      "|  | ![i](images/a.png) | A <# todo #> |",
       "",
     ].join("\n");
     const { cells } = tableOf(text);

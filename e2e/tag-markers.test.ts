@@ -21,7 +21,7 @@ afterEach(() => {
 const FILE = ".living-doc.json";
 const REFUSED = "Tag markers cannot be inserted in code, a diagram, a compare block or a Kanban board.";
 const CHANGED = "This passage changed on disk; try again.";
-const INVALID = "A name (letters, digits, hyphens, starting with a letter, not an HTML element), optionally followed by free text without <, > or =.";
+const INVALID = "One line of text, without <# or #>.";
 
 const pills = (page: Page) => page.locator("article.document mark.ld-tag-marker");
 const insertPopup = (page: Page) => page.getByRole("dialog", { name: "Insert a Tag marker" });
@@ -55,20 +55,20 @@ async function shiftRightClick(page: Page, point: { x: number; y: number }) {
 }
 
 describe("inserting a Tag marker", () => {
-  test("Shift + right-click on a character, a name and Enter write the marker before it and show a pill", async () => {
+  test("Shift + right-click on a character, a text and Enter write the marker before it and show a pill", async () => {
     const { page, host, disk } = await withProject({ "a.md": "Hello unique-zebra world today.\n" });
     await page.getByText("unique-zebra").waitFor();
     await shiftRightClick(page, await pointOf(page, "world", 0));
     const popup = insertPopup(page);
     await popup.waitFor();
-    const field = popup.getByPlaceholder("tag-name");
+    const field = popup.getByPlaceholder("what the agent should do");
     assert.equal(await field.evaluate((el) => el === document.activeElement), true);
-    await field.fill("Rewrite-Section");
+    await field.fill("Rewrite   this section");
     await field.press("Enter");
     await popup.waitFor({ state: "detached" });
     await pills(page).first().waitFor();
-    assert.equal(await pills(page).first().getAttribute("data-tag"), "rewrite-section");
-    assert.equal(read(host, disk), "Hello unique-zebra <rewrite-section>world today.\n");
+    assert.equal(await pills(page).first().getAttribute("data-tag"), "Rewrite this section");
+    assert.equal(read(host, disk), "Hello unique-zebra <# Rewrite this section #>world today.\n");
   });
 
   test("the right half of a character still targets that character", async () => {
@@ -77,10 +77,10 @@ describe("inserting a Tag marker", () => {
     const point = await pointOf(page, "world", 0);
     await shiftRightClick(page, { x: point.x + 2, y: point.y });
     const popup = insertPopup(page);
-    await popup.getByPlaceholder("tag-name").fill("todo");
+    await popup.getByPlaceholder("what the agent should do").fill("todo");
     await popup.getByRole("button", { name: "Insert" }).click();
     await pills(page).first().waitFor();
-    assert.equal(read(host, disk), "Hello unique-zebra <todo>world today.\n");
+    assert.equal(read(host, disk), "Hello unique-zebra <# todo #>world today.\n");
   });
 
   test("in a table cell it works; in a code block it is refused and nothing is written", async () => {
@@ -94,20 +94,20 @@ describe("inserting a Tag marker", () => {
 
     await shiftRightClick(page, await pointOf(page, "two-cell", 4));
     const popup = insertPopup(page);
-    await popup.getByPlaceholder("tag-name").fill("check");
-    await popup.getByPlaceholder("tag-name").press("Enter");
+    await popup.getByPlaceholder("what the agent should do").fill("check");
+    await popup.getByPlaceholder("what the agent should do").press("Enter");
     await pills(page).first().waitFor();
-    assert.equal(read(host, disk), text.replace("two-cell", "two-<check>cell"));
+    assert.equal(read(host, disk), text.replace("two-cell", "two-<# check #>cell"));
   });
 
-  test("an invalid name shows the error and writes nothing; Escape closes the popup", async () => {
+  test("an invalid text shows the error and writes nothing; Escape closes the popup", async () => {
     const text = "Hello unique-zebra world today.\n";
     const { page, host, disk } = await withProject({ "a.md": text });
     await page.getByText("unique-zebra").waitFor();
     await shiftRightClick(page, await pointOf(page, "world", 0));
     const popup = insertPopup(page);
-    await popup.getByPlaceholder("tag-name").fill("1bad");
-    await popup.getByPlaceholder("tag-name").press("Enter");
+    await popup.getByPlaceholder("what the agent should do").fill("a #> b");
+    await popup.getByPlaceholder("what the agent should do").press("Enter");
     await popup.getByRole("alert").filter({ hasText: INVALID }).waitFor();
     assert.equal(read(host, disk), text);
     await page.keyboard.press("Escape");
@@ -115,10 +115,10 @@ describe("inserting a Tag marker", () => {
     assert.equal(read(host, disk), text);
   });
 
-  test("suggestions: the Tag names of the settings, then the names already used in the Project", async () => {
+  test("suggestions: the texts of the settings, then the texts already used in the Project", async () => {
     const { page } = await withProject({
       "a.md": "Hello unique-zebra world today.\n",
-      "b.md": "Check <check-links>this.\n",
+      "b.md": "Check <# check-links #>this.\n",
       [FILE]: '{"tagSuggestions":["add-footnote"]}\n',
     });
     await page.getByText("unique-zebra").waitFor();
@@ -139,11 +139,11 @@ describe("inserting a Tag marker", () => {
     host.folders.write(disk, "a.md", other);
     await shiftRightClick(page, point);
     let popup = insertPopup(page);
-    await popup.getByPlaceholder("tag-name").fill("todo");
-    await popup.getByPlaceholder("tag-name").press("Enter");
+    await popup.getByPlaceholder("what the agent should do").fill("todo");
+    await popup.getByPlaceholder("what the agent should do").press("Enter");
     await popup.waitFor({ state: "detached" });
-    await until(() => read(host, disk)?.includes("<todo>") ?? false);
-    assert.equal(read(host, disk), "Hello unique-zebra <todo>world today.\n\nSecond paragraph changed.\n");
+    await until(() => read(host, disk)?.includes("<# todo #>") ?? false);
+    assert.equal(read(host, disk), "Hello unique-zebra <# todo #>world today.\n\nSecond paragraph changed.\n");
 
     const { page: page2, host: host2, disk: disk2 } = await withProject({ "a.md": first });
     await page2.getByText("unique-zebra").waitFor();
@@ -152,8 +152,8 @@ describe("inserting a Tag marker", () => {
     host2.folders.write(disk2, "a.md", theirs);
     await shiftRightClick(page2, point);
     popup = insertPopup(page2);
-    await popup.getByPlaceholder("tag-name").fill("todo");
-    await popup.getByPlaceholder("tag-name").press("Enter");
+    await popup.getByPlaceholder("what the agent should do").fill("todo");
+    await popup.getByPlaceholder("what the agent should do").press("Enter");
     await page2.getByText(CHANGED).waitFor();
     assert.equal(read(host2, disk2), theirs);
   });
@@ -167,44 +167,44 @@ describe("inserting a Tag marker", () => {
 });
 
 describe("removing a Tag marker", () => {
-  test("Shift + right-click on a pill asks, then Remove deletes that tag only; Cancel keeps it", async () => {
-    const { page, host, disk } = await withProject({ "a.md": "Hello <add-footnote>world. <add-footnote>again.\n" });
+  test("Shift + right-click on a pill asks, then Remove deletes that marker only; Cancel keeps it", async () => {
+    const { page, host, disk } = await withProject({ "a.md": "Hello <# add footnote #>world. <# add footnote #>again.\n" });
     await pills(page).nth(1).waitFor();
     const box = (await pills(page).nth(1).boundingBox())!;
     const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     await shiftRightClick(page, point);
-    const popup = page.getByRole("dialog", { name: "Remove the add-footnote Tag marker?" });
+    const popup = page.getByRole("dialog", { name: "Remove the Tag marker “add footnote”?" });
     await popup.waitFor();
     await popup.getByRole("button", { name: "Cancel" }).click();
     await popup.waitFor({ state: "detached" });
-    assert.equal(read(host, disk), "Hello <add-footnote>world. <add-footnote>again.\n");
+    assert.equal(read(host, disk), "Hello <# add footnote #>world. <# add footnote #>again.\n");
 
     await shiftRightClick(page, point);
     await popup.getByRole("button", { name: "Remove" }).click();
     await popup.waitFor({ state: "detached" });
     await until(() => pills(page).count().then((count) => count === 1));
-    assert.equal(read(host, disk), "Hello <add-footnote>world. again.\n");
+    assert.equal(read(host, disk), "Hello <# add footnote #>world. again.\n");
   });
 });
 
-describe("Project settings: Tag names", () => {
-  test("invalid names show an error and write nothing; fixed, they are kept normalized", async () => {
+describe("Project settings: Tag marker suggestions", () => {
+  test("invalid texts show an error and write nothing; fixed, they are kept normalized", async () => {
     const { page, host, disk } = await withProject({ "a.md": "# A\n", [FILE]: '{"tagSuggestions":["todo"]}\n' });
     await page.locator(".switcher > button").click();
     await page.getByRole("dialog", { name: /^Projects$/ }).getByRole("button", { name: "Project settings…" }).click();
     const settings = page.getByRole("dialog", { name: "Project settings" });
-    const field = settings.getByRole("textbox", { name: "Tag names" });
+    const field = settings.getByRole("textbox", { name: "Tag marker suggestions" });
     assert.equal(await field.inputValue(), "todo");
-    await field.fill("<Add-Footnote>, bad_name");
+    await field.fill("<# Add footnote #>; a #> b");
     await field.press("Enter");
-    await settings.getByRole("alert").filter({ hasText: "Invalid Tag names: bad_name." }).waitFor();
+    await settings.getByRole("alert").filter({ hasText: "Invalid suggestions (a line break, <#, #> or a semicolon): a #> b." }).waitFor();
     assert.equal(read(host, disk, FILE), '{"tagSuggestions":["todo"]}\n');
-    assert.equal(await field.inputValue(), "<Add-Footnote>, bad_name");
+    assert.equal(await field.inputValue(), "<# Add footnote #>; a #> b");
 
-    await field.fill("<Add-Footnote>, rewrite-section");
+    await field.fill("<# Add footnote #>; rewrite  section");
     await field.press("Enter");
     await until(() => read(host, disk, FILE) !== '{"tagSuggestions":["todo"]}\n');
-    assert.deepEqual(JSON.parse(String(read(host, disk, FILE))), { tagSuggestions: ["add-footnote", "rewrite-section"] });
+    assert.deepEqual(JSON.parse(String(read(host, disk, FILE))), { tagSuggestions: ["Add footnote", "rewrite section"] });
     assert.equal(await settings.getByRole("alert").count(), 0);
   });
 });
