@@ -152,6 +152,29 @@ export function piecesOf(sentence: string, max = 200): string[] {
   return pieces.length ? pieces : [sentence];
 }
 
+/**
+ * The word a voice reached, as offsets into the segment's text: `index` and `length` are characters of `pieces[piece]`
+ * (a speech `boundary` event). The pieces are found in order in the sentence's text. A length of 0 (some voices send
+ * none) runs to the word's last letter. Null when the piece or the index is not in the sentence.
+ */
+export function wordRange(sentence: Sentence, piece: number, index: number, length: number): { start: number; end: number } | null {
+  let from = 0;
+  for (let i = 0; i < sentence.pieces.length; i++) {
+    const at = sentence.text.indexOf(sentence.pieces[i]!, from);
+    if (at < 0) return null;
+    if (i === piece) {
+      const text = sentence.pieces[i]!;
+      if (index < 0 || index >= text.length) return null;
+      let end = length > 0 ? Math.min(text.length, index + length) : index;
+      if (length <= 0) while (end < text.length && /[\p{L}\p{M}\p{N}'’-]/u.test(text[end]!)) end++;
+      if (end <= index) return null;
+      return { start: sentence.start + at + index, end: sentence.start + at + end };
+    }
+    from = at + sentence.pieces[i]!.length;
+  }
+  return null;
+}
+
 function textSegment(kind: SegmentKind, element: ReadingNode, lang: string): Segment | null {
   const text = chunksOf(element).map((c) => c.char).join("");
   if (!text) return null;

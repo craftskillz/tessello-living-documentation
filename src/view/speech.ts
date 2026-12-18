@@ -39,6 +39,11 @@ export function browserSpeaker(lang: string, voice: SpeechSynthesisVoice | null,
         current = null;
         handlers.onend();
       };
+      // A voice that tells where it is sends a "word" boundary (character index and, in Chrome, length) per word.
+      utterance.onboundary = (event) => {
+        if (current !== utterance || event.name !== "word") return;
+        handlers.onboundary?.(event.charIndex, event.charLength ?? 0);
+      };
       utterance.onerror = (event) => {
         if (current !== utterance) return;
         current = null;

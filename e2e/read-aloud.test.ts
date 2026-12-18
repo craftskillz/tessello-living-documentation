@@ -16,7 +16,7 @@ let watched: { page: Opened["page"]; address: string } | null = null;
 function fakeSpeech(voices: { name: string; lang: string; default?: boolean }[]) {
   return async (page: Page): Promise<void> => {
     await page.addInitScript((list) => {
-      type Utterance = { text: string; lang: string; rate: number; voice: { name: string } | null; onend: (() => void) | null; onerror: ((event: { error: string }) => void) | null };
+      type Utterance = { text: string; lang: string; rate: number; voice: { name: string } | null; onend: (() => void) | null; onerror: ((event: { error: string }) => void) | null; onboundary: ((event: { name: string; charIndex: number; charLength: number }) => void) | null };
       const state = { spoken: [] as { text: string; lang: string; rate: number; voice: string | null }[], current: null as Utterance | null };
       class FakeUtterance {
         text: string;
@@ -25,6 +25,7 @@ function fakeSpeech(voices: { name: string; lang: string; default?: boolean }[])
         voice: { name: string } | null = null;
         onend: (() => void) | null = null;
         onerror: ((event: { error: string }) => void) | null = null;
+        onboundary: ((event: { name: string; charIndex: number; charLength: number }) => void) | null = null;
         constructor(text: string) {
           this.text = text;
         }
@@ -53,6 +54,10 @@ function fakeSpeech(voices: { name: string; lang: string; default?: boolean }[])
           state.current = null;
           current?.onend?.();
         },
+        /** The voice reaches the word at `index` (length `length`) of the current utterance. */
+        word(index: number, length: number) {
+          state.current?.onboundary?.({ name: "word", charIndex: index, charLength: length });
+        },
       };
     }, voices);
   };
@@ -78,6 +83,8 @@ afterEach(() => {
 type Spoken = { text: string; lang: string; rate: number; voice: string | null };
 const spoken = (page: Page) => page.evaluate(() => (window as unknown as { __speech: { spoken(): Spoken[] } }).__speech.spoken());
 const end = (page: Page) => page.evaluate(() => (window as unknown as { __speech: { end(): void } }).__speech.end());
+const word = (page: Page, index: number, length: number) => page.evaluate(([i, l]) => (window as unknown as { __speech: { word(i: number, l: number): void } }).__speech.word(i!, l!), [index, length]);
+const highlightedWord = (page: Page) => page.evaluate(() => [...(CSS.highlights.get("ld-reading-word") ?? [])].map((range) => (range as Range).toString()).join("|") || null);
 const highlighted = (page: Page) =>
   page.evaluate(() => {
     const highlight = CSS.highlights.get("ld-reading");
@@ -454,3 +461,70 @@ describe("Listen in the HTML view", () => {
     assert.match(host.folders.read(disk, "a.md") ?? "", /language: en/);
   });
 });
+
+describe("Listen, like an audio reader", () => {
+  const TEXT = ["---", "language: en", "---", "# Title", "", "The first sentence is here. The second one follows.", "", "Another paragraph with words.", ""].join("\n");
+
+  test("the word the voice reaches is highlighted inside its sentence; the next sentence clears it", async () => {
+    const { page } = await project({ "a.md": TEXT });
+    await page.getByRole("button", { name: "Listen" }).click();
+    await waitSpoken(page, 1);
+    await end(page);
+    assert.deepEqual(await waitSpoken(page, 2), ["Title", "The first sentence is here."]);
+    await word(page, 4, 5);
+    await until(async () => (await highlightedWord(page)) === "first", "the word highlighted");
+    assert.equal(await highlighted(page), "The first sentence is here.");
+    await word(page, 10, 0);
+    await until(async () => (await highlightedWord(page)) === "sentence", "a word without length runs to its end");
+    await end(page);
+    await waitSpoken(page, 3);
+    await until(async () => (await highlightedWord(page)) === null, "no word on the next sentence yet");
+  });
+
+  test("Previous and Next sentence move the reading by one sentence", async () => {
+    const { page } = await project({ "a.md": TEXT });
+    await page.getByRole("button", { name: "Listen" }).click();
+    await waitSpoken(page, 1);
+    const controls = page.getByRole("group", { name: "Read aloud" });
+    await controls.getByRole("button", { name: "Next sentence" }).click();
+    await controls.getByRole("button", { name: "Next sentence" }).click();
+    assert.deepEqual(await waitSpoken(page, 3), ["Title", "The first sentence is here.", "The second one follows."]);
+    await controls.getByRole("button", { name: "Previous sentence" }).click();
+    assert.equal((await waitSpoken(page, 4))[3], "The first sentence is here.");
+    await until(async () => (await highlighted(page)) === "The first sentence is here.", "the highlight moved back");
+  });
+
+  test("a click on a word while reading reads from that word; a click on a link does not", async () => {
+    const { page } = await project({ "a.md": TEXT.replace("Another paragraph", "Another [link](b.md) paragraph"), "b.md": "# B\n" });
+    await page.getByRole("button", { name: "Listen" }).click();
+    await waitSpoken(page, 1);
+    const box = await page.evaluate(() => {
+      const paragraph = [...document.querySelectorAll("article p")].find((each) => each.textContent!.startsWith("The first"))!;
+      const text = paragraph.firstChild!;
+      const range = document.createRange();
+      const at = text.textContent!.indexOf("second");
+      range.setStart(text, at + 2);
+      range.setEnd(text, at + 3);
+      const rect = range.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    });
+    await page.mouse.click(box.x, box.y);
+    assert.equal((await waitSpoken(page, 2))[1], "second one follows.");
+    await until(async () => (await highlighted(page)) === "second one follows.", "the highlight starts at the word clicked");
+    await page.getByRole("group", { name: "Read aloud" }).waitFor();
+  });
+
+  test("scrolling by hand stops following; Follow brings it back", async () => {
+    const long = ["---", "language: en", "---", "# Title", "", ...Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1} of the long text.\n`)].join("\n");
+    const { page } = await project({ "a.md": long });
+    await page.getByRole("button", { name: "Listen" }).click();
+    await waitSpoken(page, 1);
+    const controls = page.getByRole("group", { name: "Read aloud" });
+    assert.equal(await controls.getByRole("button", { name: "Follow" }).count(), 0);
+    await page.mouse.move(600, 500);
+    await page.mouse.wheel(0, 2000);
+    await controls.getByRole("button", { name: "Follow" }).click();
+    await until(async () => (await controls.getByRole("button", { name: "Follow" }).count()) === 0, "following again");
+  });
+});
+

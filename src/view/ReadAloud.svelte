@@ -1,11 +1,12 @@
 <script lang="ts">
   // Listen (docs/spec/read-aloud.md): reads the rendered Document with the browser's voices (ADR 0009), highlights the
-  // spoken sentence and keeps it centred. Hidden when the browser has no voice. Unmounting (editing, leaving) stops it.
+  // spoken sentence and, when the voice tells, the spoken word; the page follows the reading until the User scrolls.
+  // A click on a word while reading reads from there. Hidden when the browser has no voice. Unmounting stops it.
   import { onDestroy, onMount, tick } from "svelte";
   import { currentLocale, readingLabels, t } from "../lib/i18n.ts";
-  import { createReader, type ReaderState } from "../lib/reader.ts";
+  import { createReader, type ReaderState, type WordAt } from "../lib/reader.ts";
   import { READING_RATE, type ReadingPreferences } from "../lib/projects.ts";
-  import { announcementLanguage, chooseVoice, primaryLanguage as primary, languagesWithVoice, readingCharacters, readingScript, readingStart, voicesFor, type Segment } from "../lib/readingScript.ts";
+  import { announcementLanguage, chooseVoice, primaryLanguage as primary, languagesWithVoice, readingCharacters, readingScript, readingStart, voicesFor, wordRange, type ReadingCharacter, type ReadingLabels, type Segment } from "../lib/readingScript.ts";
   import { browserSpeaker, voiceInfo, watchVoices } from "./speech.ts";
 
   let {
@@ -40,6 +41,10 @@
   let voices = $state.raw<SpeechSynthesisVoice[]>([]);
   let reading = $state.raw<ReaderState>({ status: "idle", at: null, hasNextSection: false });
   let script: Segment[] = [];
+  /** The language and labels of the reading going on: a click on a word reads again from there with them. */
+  let readingWith: { code: string; labels: ReadingLabels } | null = null;
+  /** The page follows the reading; scrolling by hand stops it until Follow is pressed. */
+  let following = $state(true);
   let asking = $state<{ saving: boolean; failure: string | null; chosen: string | null } | null>(null);
 
   const interfaceLanguage = () => (currentLocale().toLowerCase().startsWith("fr") ? "fr" : "en");
@@ -83,9 +88,12 @@
     { speak: (text, handlers) => speaker?.speak(text, handlers), cancel: () => speaker?.cancel() },
     {
       onchange(next) {
+        const started = reading.status === "idle" && next.status !== "idle";
         reading = next;
+        if (started) following = true;
         highlight();
       },
+      onword: highlightWord,
       onerror() {
         onfail(t("readingFailed"));
       },
@@ -148,11 +156,80 @@
       return;
     }
     speaker = browserSpeaker(code, voices.find((voice) => voice.name === match.name && voice.lang === match.lang) ?? null, () => preferences.rate);
-    script = readingScript(article, code, readingLabels(announcementLanguage(code, interfaceLanguage())));
-    const point = resolve(article);
+    readingWith = { code, labels: readingLabels(announcementLanguage(code, interfaceLanguage())) };
+    startAt(resolve(article));
+  }
+
+  /** Reads the Document from `point` (its start when null), with the language and voice of the reading going on. */
+  function startAt(point: { node: Node; offset: number } | null) {
+    if (!article || !readingWith) return;
+    script = readingScript(article, readingWith.code, readingWith.labels);
+    characters = new Map();
     const from = point ? readingStart(article, script, point) : null;
     if (from) script = from.script;
+    following = true;
     reader.start(script, from?.from);
+  }
+
+  // While reading, a plain click on the Document's text reads from the word clicked. Links, boxes, annotations,
+  // images, buttons and a selection keep their own click.
+  const OWN_CLICK = 'a, button, input, select, textarea, label, summary, img, [contenteditable="true"], [data-doc], [data-file], [data-anchor], mark.ld-annotation, mark.ld-tag-marker, .ld-code-toggle';
+  $effect(() => {
+    const root = article;
+    if (!root || reading.status === "idle") return;
+    const onclick = (event: MouseEvent) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!(event.target instanceof Element) || event.target.closest(OWN_CLICK)) return;
+      if (selection()?.isCollapsed === false) return;
+      const point = pointAt(root, event.clientX, event.clientY);
+      if (point && root.contains(point.node)) startAt(point);
+    };
+    root.addEventListener("click", onclick);
+    return () => root.removeEventListener("click", onclick);
+  });
+
+  /** The text position under the pointer, inside the page's shadow root when the Document is there. */
+  function pointAt(root: HTMLElement, x: number, y: number): { node: Node; offset: number } | null {
+    const shadow = root.getRootNode() instanceof ShadowRoot ? (root.getRootNode() as ShadowRoot) : null;
+    const caret = document as Document & { caretPositionFromPoint?(x: number, y: number, options?: { shadowRoots?: ShadowRoot[] }): { offsetNode: Node; offset: number } | null };
+    if (caret.caretPositionFromPoint) {
+      const position = caret.caretPositionFromPoint(x, y, shadow ? { shadowRoots: [shadow] } : undefined);
+      return position ? { node: position.offsetNode, offset: position.offset } : null;
+    }
+    const range = document.caretRangeFromPoint?.(x, y);
+    return range ? { node: range.startContainer, offset: range.startOffset } : null;
+  }
+
+  // Scrolling by hand (wheel, touch, keys, the scroll bar) while reading stops the page from following.
+  $effect(() => {
+    if (reading.status === "idle" || !following) return;
+    const stop = () => (following = false);
+    const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "]);
+    const onkey = (event: KeyboardEvent) => {
+      const target = event.target as Element | null;
+      if (SCROLL_KEYS.has(event.key) && !target?.closest?.("input, textarea, select, [contenteditable='true']")) stop();
+    };
+    const onpointer = (event: PointerEvent) => {
+      // A press on a scroller itself (not its content) is on its scroll bar.
+      const target = event.target as Element | null;
+      if (target && target === scrollerOf(article ?? target)) stop();
+    };
+    window.addEventListener("wheel", stop, { passive: true });
+    window.addEventListener("touchmove", stop, { passive: true });
+    window.addEventListener("keydown", onkey);
+    window.addEventListener("pointerdown", onpointer);
+    return () => {
+      window.removeEventListener("wheel", stop);
+      window.removeEventListener("touchmove", stop);
+      window.removeEventListener("keydown", onkey);
+      window.removeEventListener("pointerdown", onpointer);
+    };
+  });
+
+  function followAgain() {
+    following = true;
+    const target = current;
+    if (target) follow(target.range ?? target.element, target.element, true);
   }
 
   async function choose(code: string) {
@@ -171,15 +248,57 @@
   }
 
   const HIGHLIGHT = "ld-reading";
+  const WORD = "ld-reading-word";
   let block: Element | null = null;
+  /** What is highlighted now: the word when the voice tells it, else the sentence; Follow scrolls back to it. */
+  let current: { element: Element; range: Range | null } | null = null;
+  /** The characters of each segment read so far (a word is looked up many times a sentence). */
+  let characters = new Map<Segment, ReadingCharacter[]>();
+  const highlights = () => typeof CSS !== "undefined" && "highlights" in CSS;
 
   function clearHighlight() {
-    if (typeof CSS !== "undefined" && "highlights" in CSS) CSS.highlights.delete(HIGHLIGHT);
+    if (highlights()) {
+      CSS.highlights.delete(HIGHLIGHT);
+      CSS.highlights.delete(WORD);
+    }
     block?.classList.remove("ld-reading-block");
     block = null;
+    current = null;
   }
 
-  /** Highlights the spoken sentence (the whole element for an announced block) and scrolls it to the centre. */
+  function charactersOf(segment: Segment): ReadingCharacter[] {
+    let list = characters.get(segment);
+    if (!list) characters.set(segment, (list = readingCharacters(segment.element)));
+    return list;
+  }
+
+  /** A Range over characters [start, end) of a segment's text; null when they are not there. */
+  function rangeOf(segment: Segment, start: number, end: number): Range | null {
+    const list = charactersOf(segment);
+    const first = list[start];
+    const last = list[end - 1];
+    if (!first || !last) return null;
+    const range = document.createRange();
+    range.setStart(first.node as unknown as Node, first.offset);
+    range.setEnd(last.node as unknown as Node, last.offset + 1);
+    return range;
+  }
+
+  /** Highlights the word the voice reached, inside the highlighted sentence, and keeps it in view. */
+  function highlightWord(word: WordAt) {
+    const segment = script[word.segment];
+    const sentence = segment?.sentences[word.sentence];
+    if (!segment || !sentence || segment.announced || !highlights()) return;
+    const at = wordRange(sentence, word.piece, word.index, word.length);
+    const range = at && rangeOf(segment, at.start, at.end);
+    if (!range) return;
+    CSS.highlights.set(WORD, new Highlight(range));
+    const element = segment.element as unknown as Element;
+    current = { element, range };
+    follow(range, element);
+  }
+
+  /** Highlights the spoken sentence (the whole element for an announced block) and keeps it in view. */
   function highlight() {
     clearHighlight();
     const at = reading.at;
@@ -188,35 +307,43 @@
     const sentence = segment?.sentences[at.sentence];
     if (!segment || !sentence) return;
     const element = segment.element as unknown as Element;
-    let target: Range | Element = element;
-    if (segment.announced || typeof CSS === "undefined" || !("highlights" in CSS)) {
+    let range: Range | null = null;
+    if (segment.announced || !highlights()) {
       block = element;
       element.classList.add("ld-reading-block");
     } else {
-      const characters = readingCharacters(segment.element);
-      const first = characters[sentence.start];
-      const last = characters[sentence.end - 1];
-      if (first && last) {
-        const range = document.createRange();
-        range.setStart(first.node as unknown as Node, first.offset);
-        range.setEnd(last.node as unknown as Node, last.offset + 1);
-        CSS.highlights.set(HIGHLIGHT, new Highlight(range));
-        target = range;
-      }
+      range = rangeOf(segment, sentence.start, sentence.end);
+      if (range) CSS.highlights.set(HIGHLIGHT, new Highlight(range));
     }
-    centre(target, element);
+    current = { element, range };
+    follow(range ?? element, element);
   }
 
-  /** Scrolls the nearest scrolling ancestor so that `target` sits in its middle. */
-  function centre(target: Range | Element, from: Element) {
-    // A generated page lives in a shadow root: its scroller is above the host.
+  /** The nearest scrolling ancestor of `from`; a generated page lives in a shadow root, its scroller above the host. */
+  function scrollerOf(from: Element): Element | null {
     const up = (element: Element): Element | null => element.parentElement ?? (element.getRootNode() instanceof ShadowRoot ? (element.getRootNode() as ShadowRoot).host : null);
     let scroller: Element | null = up(from);
     while (scroller && !(/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = up(scroller);
+    return scroller;
+  }
+
+  /**
+   * Keeps `target` in view while following: nothing moves while it is in the band below the sticky header and above the
+   * bottom edge; out of it, its top is brought to about a third of the pane, at once when the system asks for less motion.
+   * `force` scrolls even when the page does not follow (Follow pressed).
+   */
+  function follow(target: Range | Element, from: Element, force = false) {
+    if (!following && !force) return;
+    const scroller = scrollerOf(from);
     const box = target.getBoundingClientRect();
-    const frame = scroller ? scroller.getBoundingClientRect() : { top: 0, height: window.innerHeight };
-    const delta = box.top + box.height / 2 - (frame.top + frame.height / 2);
-    (scroller ?? document.scrollingElement)?.scrollBy({ top: delta, behavior: "smooth" });
+    if (box.height === 0 && box.width === 0) return;
+    const frame = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight, height: window.innerHeight };
+    const top = frame.top + Math.min(140, frame.height * 0.25);
+    const bottom = frame.bottom - 48;
+    if (!force && box.top >= top && Math.min(box.bottom, box.top + frame.height / 3) <= bottom) return;
+    const delta = box.top - (frame.top + Math.max(140, frame.height * 0.35));
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    (scroller ?? document.scrollingElement)?.scrollBy({ top: delta, behavior: reduce ? "instant" : "smooth" });
   }
 
   function modal(node: HTMLDialogElement) {
@@ -246,9 +373,18 @@
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z" /></svg>
         </button>
       {/if}
+      <button class="icon" aria-label={t("readingPreviousSentence")} title={t("readingPreviousSentence")} onclick={() => reader.previousSentence()}>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M19 5v14l-9-7zM10 5v14l-9-7z" /></svg>
+      </button>
+      <button class="icon" aria-label={t("readingNextSentence")} title={t("readingNextSentence")} onclick={() => reader.nextSentence()}>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M5 5v14l9-7zM14 5v14l9-7z" /></svg>
+      </button>
       <button class="icon" aria-label={t("readingNext")} title={t("readingNext")} disabled={!reading.hasNextSection} onclick={() => reader.nextSection()}>
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4l10 8-10 8zM16 4h3v16h-3z" /></svg>
       </button>
+      {#if !following}
+        <button title={t("readingFollowHint")} onclick={followAgain}>{t("readingFollow")}</button>
+      {/if}
       <button class="icon" aria-label={t("readingStop")} title={t("readingStop")} onclick={() => reader.stop()}>
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h12v12H6z" /></svg>
       </button>

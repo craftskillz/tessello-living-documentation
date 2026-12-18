@@ -2,9 +2,9 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { createReader, type Position, type ReaderState, type ScriptSegment, type Speaker } from "../src/lib/reader.ts";
+import { createReader, type Position, type ReaderState, type ScriptSegment, type Speaker, type WordAt } from "../src/lib/reader.ts";
 
-type Handlers = { onend(): void; onerror(message: string): void };
+type Handlers = { onend(): void; onerror(message: string): void; onboundary?(index: number, length: number): void };
 
 class FakeSpeaker implements Speaker {
   spoken: string[] = [];
@@ -37,6 +37,15 @@ class FakeSpeaker implements Speaker {
   staleEnd(n: number): void {
     this.all[n]!.onend();
   }
+  /** The voice reaches a word of the current utterance (a `boundary` event). */
+  word(index: number, length: number): void {
+    const h = this.current;
+    assert.ok(h, "nothing is being spoken");
+    h.onboundary?.(index, length);
+  }
+  staleWord(n: number, index: number, length: number): void {
+    this.all[n]!.onboundary?.(index, length);
+  }
   staleFail(n: number, message: string): void {
     this.all[n]!.onerror(message);
   }
@@ -54,14 +63,16 @@ function setup() {
   const speaker = new FakeSpeaker();
   const states: ReaderState[] = [];
   const errors: string[] = [];
+  const words: WordAt[] = [];
   const reader = createReader(speaker, {
     onchange: (s) => states.push(structuredClone(s)),
     onerror: (m) => errors.push(m),
+    onword: (w) => words.push(w),
   });
   const finish = () => {
     while (speaker.speaking) speaker.end();
   };
-  return { speaker, reader, states, errors, finish };
+  return { speaker, reader, states, errors, words, finish };
 }
 
 const at = (segment: number, sentence: number): Position => ({ segment, sentence });
@@ -284,5 +295,63 @@ describe("Reader", () => {
     speaker.end(); // next sentence
     assert.equal(states.length, 2);
     assert.deepEqual(states.map((s) => s.at), [at(1, 0), at(1, 1)]);
+  });
+
+  test("nextSentence skips to the next sentence, keeps playing; on the last one the reading ends", () => {
+    const { speaker, reader } = setup();
+    reader.start(doc, at(1, 0));
+    reader.nextSentence();
+    assert.deepEqual(reader.state.at, at(1, 1));
+    assert.deepEqual(speaker.spoken, ["One a", "Two"]);
+    reader.nextSentence();
+    reader.nextSentence();
+    assert.deepEqual(reader.state.at, at(3, 0));
+    reader.nextSentence();
+    assert.deepEqual(reader.state, { status: "idle", at: null, hasNextSection: false });
+  });
+
+  test("previousSentence goes back one sentence, across segments; on the first it reads it again", () => {
+    const { speaker, reader } = setup();
+    reader.start(doc, at(2, 0));
+    reader.previousSentence();
+    assert.deepEqual(reader.state.at, at(1, 1));
+    reader.previousSentence();
+    reader.previousSentence();
+    reader.previousSentence();
+    assert.deepEqual(reader.state.at, at(0, 0));
+    assert.deepEqual(speaker.spoken, ["Second", "Two", "One a", "Title", "Title"]);
+  });
+
+  test("moving by sentence while paused moves the highlight and speaks only on resume", () => {
+    const { speaker, reader } = setup();
+    reader.start(doc, at(1, 0));
+    reader.pause();
+    reader.nextSentence();
+    reader.previousSentence();
+    reader.previousSentence();
+    assert.equal(reader.state.status, "paused");
+    assert.deepEqual(reader.state.at, at(0, 0));
+    assert.deepEqual(speaker.spoken, ["One a"]);
+    reader.resume();
+    assert.deepEqual(speaker.spoken, ["One a", "Title"]);
+    reader.stop();
+    reader.nextSentence();
+    reader.previousSentence();
+    assert.equal(reader.state.status, "idle");
+  });
+
+  test("a word reached by the voice is reported with its sentence and piece; a cancelled utterance's words are not", () => {
+    const { speaker, reader, words } = setup();
+    reader.start(doc, at(1, 0));
+    speaker.word(4, 1);
+    speaker.end();
+    speaker.word(0, 3);
+    assert.deepEqual(words, [
+      { segment: 1, sentence: 0, piece: 0, index: 4, length: 1 },
+      { segment: 1, sentence: 0, piece: 1, index: 0, length: 3 },
+    ]);
+    reader.nextSentence();
+    speaker.staleWord(1, 2, 1);
+    assert.equal(words.length, 2);
   });
 });

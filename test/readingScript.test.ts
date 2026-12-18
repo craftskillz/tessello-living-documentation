@@ -5,6 +5,7 @@ import { describe, test } from "node:test";
 import { parseDocument } from "../src/lib/document.ts";
 import { renderDocumentTree } from "../src/lib/render.ts";
 import {
+  wordRange,
   announcementLanguage,
   chooseVoice,
   languagesWithVoice,
@@ -422,5 +423,31 @@ describe("chooseVoice", () => {
 
   test("no voice reads the language: null", () => {
     assert.equal(chooseVoice("de", voices, "Thomas"), null);
+  });
+});
+
+describe("wordRange", () => {
+  const sentence = (text: string, start = 0) => ({ text, start, end: start + text.length, pieces: piecesOf(text, 20) });
+
+  test("the word the voice reached, in the segment's text, from its index and length", () => {
+    const one = sentence("Hello brave world.", 10);
+    assert.deepEqual(wordRange(one, 0, 6, 5), { start: 16, end: 21 });
+  });
+
+  test("with no length (some voices), the word runs to its last letter", () => {
+    assert.deepEqual(wordRange(sentence("L'agent écrit vite."), 0, 8, 0), { start: 8, end: 13 });
+    assert.deepEqual(wordRange(sentence("L'agent écrit vite."), 0, 0, 0), { start: 0, end: 7 });
+  });
+
+  test("in a later piece of an overlong sentence, the offset counts the pieces before it", () => {
+    const long = sentence("First part, then a second part here.", 4);
+    assert.deepEqual(long.pieces, ["First part,", "then a second part", "here."]);
+    assert.deepEqual(wordRange(long, 1, 7, 6), { start: 4 + 19, end: 4 + 25 });
+    assert.equal(long.text.slice(19, 25), "second");
+  });
+
+  test("an index outside the piece, or a missing piece, gives nothing", () => {
+    assert.equal(wordRange(sentence("Short."), 0, 40, 2), null);
+    assert.equal(wordRange(sentence("Short."), 3, 0, 2), null);
   });
 });

@@ -1088,6 +1088,15 @@
 :root[data-mode="dark"]:not(.ld-white-background) ::highlight(ld-reading) {
   background-color: rgb(250 204 21 / 0.3);
 }
+/* The spoken word, when the voice tells it: a stronger mark inside the sentence. */
+::highlight(ld-reading-word) {
+  background-color: rgb(234 179 8 / 0.75);
+  color: #111827;
+}
+:root[data-mode="dark"]:not(.ld-white-background) ::highlight(ld-reading-word) {
+  background-color: rgb(250 204 21 / 0.85);
+  color: #111827;
+}
 .document .ld-reading-block {
   outline: 3px solid rgb(250 204 21 / 0.7);
   background-color: rgb(250 204 21 / 0.2);

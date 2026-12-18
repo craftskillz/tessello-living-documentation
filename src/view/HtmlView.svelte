@@ -126,7 +126,7 @@
     // A caret in the old page would be moved, and scrolled to, when its text goes.
     (root.activeElement as HTMLElement | null)?.blur();
     selectionOf(root)?.removeAllRanges();
-    root.innerHTML = `<style>${drawing.css}</style><style>.ld-html-page [id] { scroll-margin-top: 4rem; } ::highlight(ld-reading) { background-color: rgb(250 204 21 / 0.45); } .ld-reading-block { outline: 3px solid rgb(250 204 21 / 0.7); background-color: rgb(250 204 21 / 0.2); }</style><div class="ld-html-page"${drawing.language ? ` lang="${escape(drawing.language).replace(/"/g, "&quot;")}"` : ""}>${drawing.html}</div>`;
+    root.innerHTML = `<style>${drawing.css}</style><style>.ld-html-page [id] { scroll-margin-top: 4rem; } ::highlight(ld-reading) { background-color: rgb(250 204 21 / 0.45); } ::highlight(ld-reading-word) { background-color: rgb(234 179 8 / 0.75); color: #111827; } .ld-reading-block { outline: 3px solid rgb(250 204 21 / 0.7); background-color: rgb(250 204 21 / 0.2); }</style><div class="ld-html-page"${drawing.language ? ` lang="${escape(drawing.language).replace(/"/g, "&quot;")}"` : ""}>${drawing.html}</div>`;
     if (scroller && scrolled !== undefined) scroller.scrollTop = scrolled;
     const element = root.querySelector<HTMLElement>(".ld-html-page")!;
     inner = element;
