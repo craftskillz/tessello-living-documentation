@@ -230,6 +230,24 @@ describe("the snippet picker", () => {
   });
 });
 
+describe("a snippet form with a long heading", () => {
+  test("Link to anchor keeps the dialog in the window: a long heading in the select does not push Insert out", async () => {
+    const long = "A very long heading that goes on and on ".repeat(8).trim();
+    const { page } = await withProject({ "a.md": `# One\n\nFirst.\n\n## ${long}\n\nSecond.\n` });
+    await startEditing(page);
+    await page.getByRole("button", { name: "Snippets" }).click();
+    const dialog = picker(page);
+    await dialog.getByRole("button", { name: "Link to anchor", exact: true }).click();
+    const insert = dialog.getByRole("button", { name: "Insert", exact: true });
+    await insert.waitFor();
+    const { scroll, client } = await dialog.evaluate((each) => ({ scroll: each.scrollWidth, client: each.clientWidth }));
+    assert.ok(scroll <= client, `the dialog does not scroll sideways (${scroll} > ${client})`);
+    const box = (await insert.boundingBox())!;
+    const frame = (await dialog.boundingBox())!;
+    assert.ok(box.x + box.width <= frame.x + frame.width, "Insert is inside the dialog");
+  });
+});
+
 describe("snippets in the section editor", () => {
   test("Link to anchor lists the Document's headings, inserts into the draft; Escape closes only the snippet dialog", async () => {
     const { page, host, disk } = await withProject({ "a.md": "# One\n\nFirst.\n\n## Two words\n\nSecond.\n" });

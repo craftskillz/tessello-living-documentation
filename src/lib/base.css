@@ -44,6 +44,10 @@ button.primary {
   padding: 0;
   display: grid;
   gap: 0.35rem;
+  /* A fieldset and a grid column are as wide as their widest content by default: a select whose longest option is
+     a long heading would push the dialog, and its buttons, out of the window. Columns fit the form instead. */
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
 }
 .ld-form legend {
   font-weight: 600;
@@ -52,6 +56,7 @@ button.primary {
 }
 .ld-form .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.2rem;
 }
 .ld-form input[type="text"],
@@ -66,6 +71,10 @@ button.primary {
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 0.35em 0.5em;
+}
+.ld-form select {
+  max-width: 100%;
+  min-width: 0;
 }
 .ld-form input[type="range"] {
   accent-color: var(--accent);
