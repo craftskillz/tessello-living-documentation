@@ -1112,3 +1112,95 @@
 }
 .document .ld-colored-section > :first-child { margin-top: 0; }
 .document .ld-colored-section > :last-child { margin-bottom: 0; }
+
+/*
+ * ── The reader: a Document read in the View, set like a book ──
+ * `.ld-reader` sits on the root and carries the User's reader settings (View.svelte) as data attributes: size, font
+ * and line spacing for every Document shown, the width of the column for the reading area only. The column is a number of text sizes wide (about 2 characters
+ * each), so a larger text keeps its characters per line.
+ */
+.ld-reader {
+  --reader-size: 18px;
+  --reader-leading: 1.7;
+  --reader-measure: 40;
+  --reader-serif: "Noto Serif Reader", Charter, "Iowan Old Style", Georgia, serif;
+  --reader-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --reader-font: var(--reader-serif);
+}
+.ld-reader[data-reader-size="small"] { --reader-size: 16px; }
+.ld-reader[data-reader-size="large"] { --reader-size: 21px; }
+.ld-reader[data-reader-leading="compact"] { --reader-leading: 1.5; }
+.ld-reader[data-reader-leading="relaxed"] { --reader-leading: 1.9; }
+.ld-reader[data-reader-width="narrow"] { --reader-measure: 34; }
+.ld-reader[data-reader-width="wide"] { --reader-measure: 52; }
+.ld-reader[data-reader-font="sans"] { --reader-font: var(--reader-sans); }
+
+/* The column: centred in the pane, at most the chosen measure (whole pane when Full). A board keeps the whole width. */
+.ld-reader:not([data-reader-width="full"]) .reading > .page:not(:has(> .board)) {
+  max-width: calc(var(--reader-measure) * var(--reader-size));
+  margin-inline: auto;
+}
+
+.ld-reader .document {
+  --doc-body: #1f2937;
+  font-family: var(--reader-font);
+  font-size: var(--reader-size);
+  line-height: var(--reader-leading);
+  font-kerning: normal;
+  font-variant-ligatures: common-ligatures;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+:root.ld-reader[data-mode="dark"]:not(.ld-white-background) .document {
+  /* Light text on a dark page looks bolder: a softer ink than pure white, and no extra smoothing. */
+  --doc-body: #d6d9de;
+  -webkit-font-smoothing: auto;
+}
+
+/* Paragraphs and list items wrap without a lone last word, and long words break at the Document's language. */
+.ld-reader .document :is(p, li, blockquote, figcaption, td) {
+  text-wrap: pretty;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+}
+.ld-reader .document :is(h1, h2, h3, h4, h5, h6) {
+  text-wrap: balance;
+  hyphens: manual;
+  letter-spacing: -0.005em;
+}
+.ld-reader .document :is(h1, h2, h3) {
+  font-weight: 600;
+  line-height: 1.25;
+}
+.ld-reader .document h1 { font-size: 2em; }
+.ld-reader .document h2 { font-size: 1.45em; }
+.ld-reader .document h3 { font-size: 1.2em; }
+.ld-reader .document :is(strong, b) { font-weight: 700; }
+.ld-reader .document a {
+  font-weight: inherit;
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: from-font;
+}
+.ld-reader .document blockquote { font-weight: 400; }
+
+/* Code, tables and the Module's blocks keep a sans or mono face, a little smaller than the text, at its spacing. */
+.ld-reader .document :is(pre, code, kbd, samp) {
+  font-family: ui-monospace, SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace;
+  hyphens: manual;
+}
+.ld-reader .document :not(pre) > code {
+  font-size: 0.85em;
+  font-weight: 500;
+}
+.ld-reader .document pre {
+  font-size: 0.8em;
+  line-height: 1.6;
+}
+/* Tables keep the size of their table-style directive (in em of the text). */
+.ld-reader .document table {
+  font-family: var(--reader-sans);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.ld-reader .document :is(.mermaid, svg) { font-family: var(--reader-sans); }

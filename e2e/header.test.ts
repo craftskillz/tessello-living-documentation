@@ -116,7 +116,7 @@ describe("White background", () => {
     await page.getByRole("button", { name: "White background" }).click();
 
     await page.waitForFunction(() => getComputedStyle(document.querySelector("main")!).backgroundColor === "rgb(255, 255, 255)");
-    assert.equal(await page.locator("article").evaluate((each) => getComputedStyle(each).color), "rgb(55, 65, 81)");
+    assert.equal(await page.locator("article").evaluate((each) => getComputedStyle(each).color), "rgb(31, 41, 55)");
 
     await page.reload();
     await page.getByRole("heading", { level: 1, name: "Top" }).waitFor();
@@ -599,5 +599,54 @@ describe("the Document header: description, tags, dates and Type", () => {
     await page.getByText("Créé le 5 mars 2024").waitFor();
     await page.getByRole("button", { name: "Ajouter un type" }).waitFor();
     await page.getByRole("list", { name: "Étiquettes" }).waitFor();
+  });
+});
+
+describe("the reader settings", () => {
+  /** The reading text's computed look: font family, size, line height, and the width of its column. */
+  const look = (page: Opened["page"]) =>
+    page.evaluate(() => {
+      const article = document.querySelector("article.document")!;
+      const style = getComputedStyle(article);
+      return { family: style.fontFamily, size: style.fontSize, leading: parseFloat(style.lineHeight) / parseFloat(style.fontSize), column: article.parentElement!.getBoundingClientRect().width, lang: article.getAttribute("lang") };
+    });
+
+  test("a Document reads in the embedded serif, medium, in a column of about 40 text sizes, in its language", async () => {
+    const { page } = await project({ "a.md": "---\nlanguage: fr\n---\n# A\n\n" + "Un paragraphe assez long pour remplir la colonne. ".repeat(40) + "\n" });
+    await page.getByRole("heading", { level: 1, name: "A" }).waitFor();
+    await page.setViewportSize({ width: 1600, height: 900 });
+
+    const now = await look(page);
+    assert.match(now.family, /^"Noto Serif Reader"/);
+    assert.equal(now.size, "18px");
+    assert.ok(Math.abs(now.leading - 1.7) < 0.01, `line height ${now.leading}`);
+    assert.equal(now.column, 40 * 18);
+    assert.equal(now.lang, "fr");
+    assert.equal(await page.evaluate(() => document.fonts.check('18px "Noto Serif Reader"')), true);
+  });
+
+  test("Aa changes the size, the font, the spacing and the width, and keeps them", async () => {
+    const { page } = await project({ "a.md": "# A\n\nHello.\n", "b.md": "# B\n\nWorld.\n" });
+    await page.getByRole("heading", { level: 1, name: "A" }).waitFor();
+    await page.setViewportSize({ width: 1600, height: 900 });
+
+    await page.getByRole("button", { name: "Reading: text size, font, spacing and width" }).click();
+    const panel = page.getByRole("dialog", { name: "Reading: text size, font, spacing and width" });
+    await panel.getByRole("radio", { name: "Large" }).check();
+    await panel.getByRole("radio", { name: "Sans serif" }).check();
+    await panel.getByRole("radio", { name: "Relaxed" }).check();
+    await panel.getByRole("radio", { name: "Full" }).check();
+
+    // Each choice is kept in turn: wait for the last one to show.
+    await until(async () => (await look(page)).column > 52 * 21);
+    const changed = await look(page);
+    assert.equal(changed.size, "21px");
+    assert.doesNotMatch(changed.family, /Noto Serif/);
+    assert.ok(Math.abs(changed.leading - 1.9) < 0.01, `line height ${changed.leading}`);
+
+    await page.keyboard.press("Escape");
+    await page.getByRole("link", { name: "b.md" }).click();
+    await page.getByRole("heading", { level: 1, name: "B" }).waitFor();
+    assert.equal((await look(page)).size, "21px");
   });
 });

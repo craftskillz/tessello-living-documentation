@@ -28,6 +28,8 @@ export async function buildPackage(out = DIST): Promise<string> {
       minify: true,
       conditions: ["svelte", "browser"],
       mainFields: ["svelte", "browser", "module", "main"],
+      // The reading font (fonts.css), embedded in the stylesheet.
+      loader: { ".woff2": "dataurl" },
       plugins: [sveltePlugin({ compilerOptions: { css: "external" } })],
       logLevel: "warning",
     });

@@ -102,7 +102,27 @@ export interface DisplayPreferences {
   toc: { open: boolean; width: number };
   /** The sidebar: its width in pixels (200–600). */
   sidebar: { width: number };
+  /** How a Document reads: text size, font, line spacing and the width of its column. */
+  reader: ReaderPreferences;
 }
+
+export type ReaderFont = "serif" | "sans";
+export type ReaderLeading = "compact" | "normal" | "relaxed";
+/** The width of the reading column, in characters of the text (narrow ≈ 60, medium ≈ 72, wide ≈ 90) or the whole pane. */
+export type ReaderWidth = "narrow" | "medium" | "wide" | "full";
+/** The text size, as a book reader offers it: small (16 px), medium (18 px) or large (21 px). */
+export type ReaderSize = "small" | "medium" | "large";
+export interface ReaderPreferences {
+  size: ReaderSize;
+  font: ReaderFont;
+  leading: ReaderLeading;
+  width: ReaderWidth;
+}
+export const READER_SIZES: readonly ReaderSize[] = ["small", "medium", "large"];
+export const READER_FONTS: readonly ReaderFont[] = ["serif", "sans"];
+export const READER_LEADINGS: readonly ReaderLeading[] = ["compact", "normal", "relaxed"];
+export const READER_WIDTHS: readonly ReaderWidth[] = ["narrow", "medium", "wide", "full"];
+export const DEFAULT_READER: ReaderPreferences = { size: "medium", font: "serif", leading: "normal", width: "medium" };
 
 /** What is kept of a favorite. `path` is the Document's path in the Project folder, with `.md`. */
 export interface FavoriteEntry {
@@ -175,7 +195,7 @@ export interface Projects {
   /** The User's display preferences; defaults when none were kept or the kept value is malformed. */
   preferences(): Promise<DisplayPreferences>;
   /** Changes some preferences, keeps the others; resolves with all of them. A TOC width is clamped to 160–400 and a sidebar width to 200–600, both rounded; a non-finite width keeps the kept one. */
-  setPreferences(changes: { lines?: boolean; whiteBackground?: boolean; showHidden?: boolean; markerHidden?: boolean; treeLabels?: TreeLabels; toc?: { open?: boolean; width?: number }; sidebar?: { width?: number } }): Promise<DisplayPreferences>;
+  setPreferences(changes: { lines?: boolean; whiteBackground?: boolean; showHidden?: boolean; markerHidden?: boolean; treeLabels?: TreeLabels; toc?: { open?: boolean; width?: number }; sidebar?: { width?: number }; reader?: Partial<ReaderPreferences> }): Promise<DisplayPreferences>;
   /** The User's voices for read aloud, one per language, and its speed; defaults (the browser's voices, 1×) when none were kept or the kept value is malformed. */
   readingPreferences(): Promise<ReadingPreferences>;
   /** Keeps the voice chosen for a language, by its primary subtag in lower-case ("en-US" and "EN_gb" are "en"); `null` or a blank name forgets it, back to the browser's default voice. Keeps the other languages and the speed; resolves with all of them. */
@@ -261,6 +281,18 @@ function readPreferences(value: Json): DisplayPreferences {
       width: typeof toc.width === "number" && Number.isFinite(toc.width) ? clampTocWidth(toc.width) : TOC_WIDTH.default,
     },
     sidebar: { width: typeof sidebar.width === "number" && Number.isFinite(sidebar.width) ? clampSidebarWidth(sidebar.width) : SIDEBAR_WIDTH.default },
+    reader: mergeReader(DEFAULT_READER, object(raw.reader)),
+  };
+}
+
+/** The kept reader settings with the valid ones of `changes`: a known size, font, spacing and width. */
+function mergeReader(kept: ReaderPreferences, changes: { [key: string]: unknown }): ReaderPreferences {
+  const one = <T>(value: unknown, among: readonly T[], otherwise: T) => (among.includes(value as T) ? (value as T) : otherwise);
+  return {
+    size: one(changes.size, READER_SIZES, kept.size),
+    font: one(changes.font, READER_FONTS, kept.font),
+    leading: one(changes.leading, READER_LEADINGS, kept.leading),
+    width: one(changes.width, READER_WIDTHS, kept.width),
   };
 }
 
@@ -597,8 +629,9 @@ export function createProjects(module: ConnectedModule): Projects {
         sidebar: {
           width: changes.sidebar?.width !== undefined && Number.isFinite(changes.sidebar.width) ? clampSidebarWidth(changes.sidebar.width) : kept.sidebar.width,
         },
+        reader: mergeReader(kept.reader, changes.reader ?? {}),
       };
-      await module.storage.set(DISPLAY_KEY, { lines: next.lines, whiteBackground: next.whiteBackground, showHidden: next.showHidden, markerHidden: next.markerHidden, treeLabels: next.treeLabels, toc: { ...next.toc }, sidebar: { ...next.sidebar } });
+      await module.storage.set(DISPLAY_KEY, { lines: next.lines, whiteBackground: next.whiteBackground, showHidden: next.showHidden, markerHidden: next.markerHidden, treeLabels: next.treeLabels, toc: { ...next.toc }, sidebar: { ...next.sidebar }, reader: { ...next.reader } });
       return next;
     },
     async connect() {

@@ -6,6 +6,9 @@ import { connect } from "@tessello/sdk";
 import { createTestHost, type TestHostOptions } from "@tessello/sdk/testing";
 import { createProjects, FolderRefused, type ReconnectResult } from "../src/lib/projects.ts";
 
+/** The reader's defaults: a medium serif text, normal line spacing, a medium measure. */
+const READER = { size: "medium", font: "serif", leading: "normal", width: "medium" };
+
 const MODULE = { id: "@craftskillz/living-documentation", version: "0.0.1" };
 
 function hostOf(options: TestHostOptions = {}) {
@@ -252,14 +255,14 @@ describe("display preferences", () => {
   test("are the defaults on a first visit", async () => {
     const projects = await projectsOf(hostOf());
 
-    assert.deepEqual(await projects.preferences(), { lines: false, whiteBackground: false, showHidden: false, markerHidden: false, treeLabels: "name", toc: { open: false, width: 224 }, sidebar: { width: 256 } });
+    assert.deepEqual(await projects.preferences(), { lines: false, whiteBackground: false, showHidden: false, markerHidden: false, treeLabels: "name", toc: { open: false, width: 224 }, sidebar: { width: 256 }, reader: READER });
   });
 
   test("a change is kept for the next visit", async () => {
     const host = hostOf();
     const changed = await (await projectsOf(host)).setPreferences({ lines: true, whiteBackground: true, showHidden: false, treeLabels: "name", toc: { open: true, width: 300 }, sidebar: { width: 256 } });
 
-    assert.deepEqual(changed, { lines: true, whiteBackground: true, showHidden: false, markerHidden: false, treeLabels: "name", toc: { open: true, width: 300 }, sidebar: { width: 256 } });
+    assert.deepEqual(changed, { lines: true, whiteBackground: true, showHidden: false, markerHidden: false, treeLabels: "name", toc: { open: true, width: 300 }, sidebar: { width: 256 }, reader: READER });
     assert.deepEqual(await (await projectsOf(host)).preferences(), changed);
   });
 
@@ -267,9 +270,9 @@ describe("display preferences", () => {
     const projects = await projectsOf(hostOf());
     await projects.setPreferences({ lines: true, toc: { open: true, width: 300 }, sidebar: { width: 256 } });
 
-    assert.deepEqual(await projects.setPreferences({ whiteBackground: true }), { lines: true, whiteBackground: true, showHidden: false, markerHidden: false, treeLabels: "name", toc: { open: true, width: 300 }, sidebar: { width: 256 } });
-    assert.deepEqual(await projects.setPreferences({ toc: { open: false } }), { lines: true, whiteBackground: true, showHidden: false, markerHidden: false, treeLabels: "name", toc: { open: false, width: 300 }, sidebar: { width: 256 } });
-    assert.deepEqual(await projects.setPreferences({ toc: { width: 180 } }), { lines: true, whiteBackground: true, showHidden: false, markerHidden: false, treeLabels: "name", toc: { open: false, width: 180 }, sidebar: { width: 256 } });
+    assert.deepEqual(await projects.setPreferences({ whiteBackground: true }), { lines: true, whiteBackground: true, showHidden: false, markerHidden: false, treeLabels: "name", toc: { open: true, width: 300 }, sidebar: { width: 256 }, reader: READER });
+    assert.deepEqual(await projects.setPreferences({ toc: { open: false } }), { lines: true, whiteBackground: true, showHidden: false, markerHidden: false, treeLabels: "name", toc: { open: false, width: 300 }, sidebar: { width: 256 }, reader: READER });
+    assert.deepEqual(await projects.setPreferences({ toc: { width: 180 } }), { lines: true, whiteBackground: true, showHidden: false, markerHidden: false, treeLabels: "name", toc: { open: false, width: 180 }, sidebar: { width: 256 }, reader: READER });
   });
 
   test("Show hidden items is kept, and changing it keeps the others", async () => {
@@ -277,7 +280,7 @@ describe("display preferences", () => {
     const projects = await projectsOf(host);
     await projects.setPreferences({ lines: true });
 
-    assert.deepEqual(await projects.setPreferences({ showHidden: true }), { lines: true, whiteBackground: false, showHidden: true, markerHidden: false, treeLabels: "name", toc: { open: false, width: 224 }, sidebar: { width: 256 } });
+    assert.deepEqual(await projects.setPreferences({ showHidden: true }), { lines: true, whiteBackground: false, showHidden: true, markerHidden: false, treeLabels: "name", toc: { open: false, width: 224 }, sidebar: { width: 256 }, reader: READER });
     assert.equal((await (await projectsOf(host)).preferences()).showHidden, true);
     assert.equal((await projects.setPreferences({ whiteBackground: true })).showHidden, true);
     assert.equal((await (await projectsOf(hostOf({ storage: { display: { showHidden: "yes" } } }))).preferences()).showHidden, false);
@@ -289,7 +292,7 @@ describe("display preferences", () => {
     await projects.setPreferences({ lines: true });
 
     assert.equal((await projects.preferences()).markerHidden, false);
-    assert.deepEqual(await projects.setPreferences({ markerHidden: true }), { lines: true, whiteBackground: false, showHidden: false, markerHidden: true, treeLabels: "name", toc: { open: false, width: 224 }, sidebar: { width: 256 } });
+    assert.deepEqual(await projects.setPreferences({ markerHidden: true }), { lines: true, whiteBackground: false, showHidden: false, markerHidden: true, treeLabels: "name", toc: { open: false, width: 224 }, sidebar: { width: 256 }, reader: READER });
     assert.equal((await (await projectsOf(host)).preferences()).markerHidden, true);
     assert.equal((await projects.setPreferences({ whiteBackground: true })).markerHidden, true);
     assert.equal((await (await projectsOf(hostOf({ storage: { display: { markerHidden: "yes" } } }))).preferences()).markerHidden, false);
@@ -301,7 +304,7 @@ describe("display preferences", () => {
     assert.equal((await projects.preferences()).treeLabels, "name");
     await projects.setPreferences({ lines: true });
 
-    assert.deepEqual(await projects.setPreferences({ treeLabels: "title" }), { lines: true, whiteBackground: false, showHidden: false, markerHidden: false, treeLabels: "title", toc: { open: false, width: 224 }, sidebar: { width: 256 } });
+    assert.deepEqual(await projects.setPreferences({ treeLabels: "title" }), { lines: true, whiteBackground: false, showHidden: false, markerHidden: false, treeLabels: "title", toc: { open: false, width: 224 }, sidebar: { width: 256 }, reader: READER });
     assert.equal((await (await projectsOf(host)).preferences()).treeLabels, "title");
     assert.equal((await projects.setPreferences({ whiteBackground: true })).treeLabels, "title");
     assert.equal((await projects.setPreferences({ treeLabels: "name" })).treeLabels, "name");
@@ -310,6 +313,35 @@ describe("display preferences", () => {
   test("a malformed kept Titles or file names is file names", async () => {
     assert.equal((await (await projectsOf(hostOf({ storage: { display: { treeLabels: "both" } } }))).preferences()).treeLabels, "name");
     assert.equal((await (await projectsOf(hostOf({ storage: { display: { treeLabels: 3 } } }))).preferences()).treeLabels, "name");
+  });
+
+  test("the reader's text size, font, line spacing and width are kept, and changing one keeps the others", async () => {
+    const host = hostOf();
+    const projects = await projectsOf(host);
+    await projects.setPreferences({ lines: true });
+
+    assert.deepEqual((await projects.setPreferences({ reader: { size: "large" } })).reader, { ...READER, size: "large" });
+    assert.deepEqual((await projects.setPreferences({ reader: { font: "sans" } })).reader, { ...READER, size: "large", font: "sans" });
+    assert.deepEqual((await projects.setPreferences({ reader: { leading: "relaxed", width: "full" } })).reader, { size: "large", font: "sans", leading: "relaxed", width: "full" });
+    assert.equal((await projects.setPreferences({ whiteBackground: true })).reader.size, "large");
+    assert.deepEqual((await (await projectsOf(host)).preferences()).reader, { size: "large", font: "sans", leading: "relaxed", width: "full" });
+    assert.equal((await projects.preferences()).lines, true);
+  });
+
+  test("a reader text size is small, medium or large", async () => {
+    const projects = await projectsOf(hostOf());
+
+    assert.equal((await projects.setPreferences({ reader: { size: "small" } })).reader.size, "small");
+    assert.equal((await projects.setPreferences({ reader: { size: "huge" as never } })).reader.size, "small");
+    assert.equal((await projects.setPreferences({ reader: { size: 20 as never } })).reader.size, "small");
+  });
+
+  test("a malformed kept reader setting is its default", async () => {
+    const readerOf = async (reader: unknown) => (await (await projectsOf(hostOf({ storage: { display: { reader } } as never }))).preferences()).reader;
+
+    assert.deepEqual(await readerOf("big"), READER);
+    assert.deepEqual(await readerOf({ size: 20, font: "comic", leading: 2, width: "huge" }), READER);
+    assert.deepEqual(await readerOf({ size: "large", font: "sans" }), { ...READER, size: "large", font: "sans" });
   });
 
   test("a TOC width is kept between 160 and 400 pixels, whole", async () => {
@@ -348,13 +380,13 @@ describe("display preferences", () => {
   });
 
   test("a malformed kept value gives the defaults, field by field", async () => {
-    const defaults = { lines: false, whiteBackground: false, showHidden: false, markerHidden: false, treeLabels: "name", toc: { open: false, width: 224 }, sidebar: { width: 256 } };
+    const defaults = { lines: false, whiteBackground: false, showHidden: false, markerHidden: false, treeLabels: "name", toc: { open: false, width: 224 }, sidebar: { width: 256 }, reader: READER };
 
     assert.deepEqual(await (await projectsOf(hostOf({ storage: { display: "nope" } }))).preferences(), defaults);
     assert.deepEqual(await (await projectsOf(hostOf({ storage: { display: [1] } }))).preferences(), defaults);
     assert.deepEqual(
       await (await projectsOf(hostOf({ storage: { display: { lines: true, whiteBackground: "yes", toc: { open: 1, width: 999 } } } }))).preferences(),
-      { lines: true, whiteBackground: false, showHidden: false, markerHidden: false, treeLabels: "name", toc: { open: false, width: 400 }, sidebar: { width: 256 } },
+      { lines: true, whiteBackground: false, showHidden: false, markerHidden: false, treeLabels: "name", toc: { open: false, width: 400 }, sidebar: { width: 256 }, reader: READER },
     );
   });
 

@@ -22,13 +22,13 @@
   import { addAnnotation, ANNOTATIONS_FILE, editAnnotation, removeAnnotation, replyToAnnotation, setAnnotationStatus, type MarkerState, NEXT_MARKER, readAnnotations } from "../lib/annotations.ts";
   import { loadImages } from "../lib/images.ts";
   import { pastedLink, cleanFileName, freeName, imageExtension, isImage, splitName, timestampName } from "../lib/pasted.ts";
-  import { t, tn, type MessageKey } from "../lib/i18n.ts";
+  import { currentLocale, t, tn, type MessageKey } from "../lib/i18n.ts";
   import { hasVersions, previewOf, type FilePreview } from "../lib/otherFiles.ts";
   import { Conflict, documentFile, FOLDER_MANIFEST, isInsideReserved, isReservedFolder, NotFound, Refused, refusalOf, type Deletion, type DocumentText, type Project, type RefusalReason, type TreeDocument, type TreeEntry, type TreeFolder, type TreeVisibility } from "../lib/project.ts";
   import { entryMapper } from "../lib/links.ts";
   import { compileLabelFilter, NO_LABEL_FILTER, type LabelFilter } from "../lib/labels.ts";
   import { DEFAULT_SETTINGS, readSettings, setExcluded, setShownExtensions, setSoftBreaks, setMarkerSuggestions, setTablePalette, SETTINGS_FILE, type ProjectSettings } from "../lib/projectSettings.ts";
-  import { createProjects, DEFAULT_READING, FolderRefused, MAX_FAVORITES, SIDEBAR_WIDTH, TOC_WIDTH, type DisplayPreferences, type Favorite, type GrantState, type ListedProject, type ProjectInfo, projectLabel, type ReadingPreferences, type ReconnectResult, type SyncEntry } from "../lib/projects.ts";
+  import { createProjects, DEFAULT_READER, DEFAULT_READING, FolderRefused, MAX_FAVORITES, SIDEBAR_WIDTH, TOC_WIDTH, type DisplayPreferences, type Favorite, type GrantState, type ListedProject, type ProjectInfo, projectLabel, type ReadingPreferences, type ReconnectResult, type SyncEntry } from "../lib/projects.ts";
   import { tablePaletteCss, type TablePalette } from "../lib/tablePalette.ts";
   import ProjectSettingsPanel from "./ProjectSettings.svelte";
   import Versions from "./Versions.svelte";
@@ -102,7 +102,7 @@
   let tone = $state<"failure" | "success">("failure");
   let confirmation: ReturnType<typeof setTimeout> | undefined;
   /** The User's display preferences (Lines, White background, table of contents), kept in the Module's storage. */
-  let display = $state<DisplayPreferences>({ lines: false, whiteBackground: false, showHidden: false, treeLabels: "name", toc: { open: false, width: TOC_WIDTH.default }, sidebar: { width: SIDEBAR_WIDTH.default } });
+  let display = $state<DisplayPreferences>({ lines: false, whiteBackground: false, showHidden: false, treeLabels: "name", toc: { open: false, width: TOC_WIDTH.default }, sidebar: { width: SIDEBAR_WIDTH.default }, reader: { ...DEFAULT_READER } });
   /** The annotation Marker: Normal shows the annotations, Active also creates them, Hidden shows none. Normal and Hidden are kept. */
   let marker = $state<MarkerState>("normal");
   /** Changes when the open Document or the annotations file changed on disk: the annotations are read again. */
@@ -1036,6 +1036,17 @@
     headings = [...article.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")]
       .map((each) => ({ id: each.id, text: (each.textContent ?? "").trim(), level: Number(each.tagName.slice(1)) }))
       .filter((each) => each.id && each.text);
+  });
+
+  // The reader settings live on the root too: every Document shown (reading, preview, snippet grid, template previews)
+  // takes the same size, font and spacing; the column width applies to the reading area only (document.css).
+  $effect(() => {
+    const root = document.documentElement;
+    root.classList.add("ld-reader");
+    root.dataset.readerSize = display.reader.size;
+    root.dataset.readerFont = display.reader.font;
+    root.dataset.readerLeading = display.reader.leading;
+    root.dataset.readerWidth = display.reader.width;
   });
 
   // White background lives on the root, where the dark theme of the Document is switched off.
@@ -2539,6 +2550,8 @@
           onmarker={cycleMarker}
           favorite={starred}
           treeLabels={display.treeLabels}
+          reader={display.reader}
+          onreader={(reader) => void setDisplay({ reader })}
           {labelFilter}
           softBreaks={settings.softBreaks}
           htmlAction={templateOf ? "view" : "generate"}
@@ -2608,7 +2621,7 @@
               />
             {/if}
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-            <article class="document" class:ld-show-source-lines={display.lines} bind:this={article} onclick={activate} onkeydown={activateKey} ondblclick={editInPlace}>
+            <article class="document" lang={readingLanguage(model.frontmatter.fields) ?? currentLocale()} class:ld-show-source-lines={display.lines} bind:this={article} onclick={activate} onkeydown={activateKey} ondblclick={editInPlace}>
               {#if !hasHeading}<h1>{model.title}</h1>{/if}
               {@html html}
             </article>

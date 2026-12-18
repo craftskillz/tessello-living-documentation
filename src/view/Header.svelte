@@ -4,8 +4,9 @@
   import { t } from "../lib/i18n.ts";
   import type { LabelFilter } from "../lib/labels.ts";
   import type { MarkerState } from "../lib/annotations.ts";
-  import type { TreeLabels } from "../lib/projects.ts";
+  import type { ReaderPreferences, TreeLabels } from "../lib/projects.ts";
   import type { Snippet } from "svelte";
+  import Reader from "./Reader.svelte";
   import Settings from "./Settings.svelte";
 
   let {
@@ -19,6 +20,8 @@
     marker,
     favorite,
     treeLabels,
+    reader,
+    onreader,
     labelFilter,
     softBreaks,
     htmlAction,
@@ -55,6 +58,9 @@
     marker: MarkerState;
     favorite: boolean;
     treeLabels: TreeLabels;
+    /** How the Document reads: text size, font, line spacing, column width. */
+    reader: ReaderPreferences;
+    onreader: (changes: Partial<ReaderPreferences>) => void;
     labelFilter: LabelFilter;
     softBreaks: boolean;
     /** The Document's HTML action: View as HTML when it has a template of ours, else Generate as HTML. */
@@ -103,6 +109,7 @@
     <button aria-pressed={lines} title={t("linesHint")} onclick={onlines}>{t("lines")}</button>
     <button aria-pressed={whiteBackground} title={t("whiteBackgroundHint")} onclick={onwhite}>{t("whiteBackground")}</button>
     <button aria-pressed={tocOpen} onclick={ontoc}>{t("toc")}</button>
+    <Reader {reader} {onreader} />
     <Settings {treeLabels} filter={labelFilter} {softBreaks} {onlabels} {onfilter} {onsoftbreaks} />
     {/if}
     {#if !readOnly}
