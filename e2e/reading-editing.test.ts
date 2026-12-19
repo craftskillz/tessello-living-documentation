@@ -278,7 +278,7 @@ describe("annotations and editing", () => {
     await page.keyboard.press("Enter");
     await until(() => host.folders.read(disk, "a.md") === text.replace("- two\n", "- two\n- three\n"), "list on disk");
     await article(page).getByText("three").waitFor();
-    const after = (await article(page).locator("ul").boundingBox())!.y;
-    assert.ok(Math.abs(after - before) <= 2, `the list moved from ${before} to ${after}`);
+    // The scroll is corrected when the article is measured again, before the next frame: it is waited for, not read at once.
+    await until(async () => Math.abs((await article(page).locator("ul").boundingBox())!.y - before) <= 2, `the list back at ${before}`);
   });
 });

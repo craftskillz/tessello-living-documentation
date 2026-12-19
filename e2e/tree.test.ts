@@ -1002,6 +1002,8 @@ describe("the sidebar's width", () => {
     await page.keyboard.press("ArrowRight");
     // The width follows a key at the next frame: it is waited for, not read at once.
     await until(async () => (await sidebar(page)) === 288, "288 px after two →");
+    // The first → already kept 272: the 288 is waited for on disk, so that the 272 below is the one kept after ←.
+    await until(async () => ((await host.storage.get("display")) as { sidebar: { width: number } } | null)?.sidebar.width === 288);
     await page.keyboard.press("ArrowLeft");
     await until(async () => (await sidebar(page)) === 272, "272 px after ←");
     assert.equal(await separator(page).getAttribute("aria-valuenow"), "272");
