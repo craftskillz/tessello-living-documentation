@@ -455,6 +455,68 @@ describe("label filter", () => {
   });
 });
 
+describe("sidebar width per Project", () => {
+  async function connected(host = hostOf()) {
+    const projects = await projectsOf(host);
+    host.folders.choose(host.folders.create("one", { "a.md": "a" }));
+    const one = (await projects.connect())!;
+    host.folders.choose(host.folders.create("two", { "b.md": "b" }));
+    const two = (await projects.connect())!;
+    return { host, projects, one, two };
+  }
+
+  test("is 256 px by default, and the last width chosen for a Project that has none", async () => {
+    const { projects, one, two } = await connected();
+    assert.equal(await projects.sidebarWidth(one), 256);
+
+    await projects.setSidebarWidth(one, 320);
+
+    assert.equal(await projects.sidebarWidth(two), 320);
+    assert.equal((await projects.preferences()).sidebar.width, 320);
+  });
+
+  test("is kept per Project for the next visit; one Project's width does not change another's", async () => {
+    const { host, projects, one, two } = await connected();
+    await projects.setSidebarWidth(one, 300);
+    await projects.setSidebarWidth(two, 450);
+
+    const next = await projectsOf(host);
+    assert.equal(await next.sidebarWidth(one), 300);
+    assert.equal(await next.sidebarWidth(two), 450);
+  });
+
+  test("is clamped to 200–600 and rounded; a non-finite width keeps the kept one", async () => {
+    const { projects, one } = await connected();
+
+    assert.equal(await projects.setSidebarWidth(one, 100), 200);
+    assert.equal(await projects.setSidebarWidth(one, 900), 600);
+    assert.equal(await projects.setSidebarWidth(one, 300.6), 301);
+    assert.equal(await projects.setSidebarWidth(one, Number.NaN), 301);
+    assert.equal(await projects.sidebarWidth(one), 301);
+  });
+
+  test("a malformed kept width is the last width chosen; an out of range one the nearest bound", async () => {
+    const host = hostOf({ storage: { display: { sidebar: { width: 280 } }, sidebarWidths: { p1: "wide", p2: 1000 } } as never });
+    const projects = await projectsOf(host);
+
+    assert.equal(await projects.sidebarWidth({ id: "p1", name: "one" }), 280);
+    assert.equal(await projects.sidebarWidth({ id: "p2", name: "two" }), 600);
+  });
+
+  test("is forgotten when the Project is removed", async () => {
+    const { projects, one, two } = await connected();
+    await projects.setSidebarWidth(one, 300);
+    await projects.setSidebarWidth(two, 450);
+
+    await projects.remove(two);
+    // The last width chosen is now one's: two, forgotten, falls back to it.
+    await projects.setSidebarWidth(one, 310);
+
+    assert.equal(await projects.sidebarWidth(one), 310);
+    assert.equal(await projects.sidebarWidth(two), 310);
+  });
+});
+
 describe("a Project's Repository grant", () => {
   /** A repository `shop` holding two Project folders, `docs` and `handbook`; the first is connected. */
   async function inRepository() {

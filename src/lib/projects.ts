@@ -190,12 +190,16 @@ export interface Projects {
   foundProjectPath(project: ProjectInfo, path: string): Promise<void>;
   /** Forgets the Project's Repository grant and gives its folder back, unless another Project still uses it. */
   disconnectRepository(project: ProjectInfo): Promise<void>;
-  /** Forgets the Project, its repository, its favorites and its label filter, and gives its folder back; its files stay on disk. */
+  /** Forgets the Project, its repository, its favorites, its label filter and its sidebar width, and gives its folder back; its files stay on disk. */
   remove(project: ProjectInfo): Promise<void>;
   /** The User's display preferences; defaults when none were kept or the kept value is malformed. */
   preferences(): Promise<DisplayPreferences>;
   /** Changes some preferences, keeps the others; resolves with all of them. A TOC width is clamped to 160–400 and a sidebar width to 200–600, both rounded; a non-finite width keeps the kept one. */
   setPreferences(changes: { lines?: boolean; whiteBackground?: boolean; showHidden?: boolean; markerHidden?: boolean; treeLabels?: TreeLabels; toc?: { open?: boolean; width?: number }; sidebar?: { width?: number }; reader?: Partial<ReaderPreferences> }): Promise<DisplayPreferences>;
+  /** The Project's sidebar width; the last width the User chose (the display preference) when the Project has none of its own. */
+  sidebarWidth(project: ProjectInfo): Promise<number>;
+  /** Keeps the Project's sidebar width, clamped to 200–600 and rounded (a non-finite width keeps the kept one), and makes it the width of a Project that has none; resolves with the width kept. */
+  setSidebarWidth(project: ProjectInfo, width: number): Promise<number>;
   /** The User's voices for read aloud, one per language, and its speed; defaults (the browser's voices, 1×) when none were kept or the kept value is malformed. */
   readingPreferences(): Promise<ReadingPreferences>;
   /** Keeps the voice chosen for a language, by its primary subtag in lower-case ("en-US" and "EN_gb" are "en"); `null` or a blank name forgets it, back to the browser's default voice. Keeps the other languages and the speed; resolves with all of them. */
@@ -213,6 +217,8 @@ const READING_KEY = "reading";
 const FAVORITES_KEY = "favorites";
 // Personal, per Project: projectId → label filter.
 const LABEL_FILTERS_KEY = "labelFilters";
+// Personal, per Project: projectId → sidebar width in pixels.
+const SIDEBAR_WIDTHS_KEY = "sidebarWidths";
 
 // The Projects with a Repository grant, read by `tessello sync --living-documentation` in the CLI: a format change must update both repositories.
 const SYNC_KEY = "sync";
@@ -316,6 +322,14 @@ function readLabelFilters(value: Json): Record<string, LabelFilter> {
   for (const [id, each] of Object.entries(value)) {
     if (isObject(each) && typeof each.pattern === "string" && typeof each.replacement === "string") all[id] = { pattern: each.pattern, replacement: each.replacement };
   }
+  return all;
+}
+
+/** The kept sidebar widths of every Project, clamped; what is malformed is dropped. */
+function readSidebarWidths(value: Json): Record<string, number> {
+  const all: Record<string, number> = {};
+  if (!isObject(value)) return all;
+  for (const [id, width] of Object.entries(value)) if (typeof width === "number" && Number.isFinite(width)) all[id] = clampSidebarWidth(width);
   return all;
 }
 
@@ -594,7 +608,7 @@ export function createProjects(module: ConnectedModule): Projects {
     return next;
   };
 
-  return {
+  const projects: Projects = {
     async readingPreferences() {
       return readReading();
     },
@@ -826,6 +840,20 @@ export function createProjects(module: ConnectedModule): Projects {
       const filters = readLabelFilters(await module.storage.get(LABEL_FILTERS_KEY));
       delete filters[project.id];
       await writeLabelFilters(filters);
+      const widths = readSidebarWidths(await module.storage.get(SIDEBAR_WIDTHS_KEY));
+      delete widths[project.id];
+      await module.storage.set(SIDEBAR_WIDTHS_KEY, widths);
+    },
+    async sidebarWidth(project) {
+      return readSidebarWidths(await module.storage.get(SIDEBAR_WIDTHS_KEY))[project.id] ?? (await readDisplay()).sidebar.width;
+    },
+    async setSidebarWidth(project, width) {
+      const widths = readSidebarWidths(await module.storage.get(SIDEBAR_WIDTHS_KEY));
+      if (!Number.isFinite(width)) return widths[project.id] ?? (await readDisplay()).sidebar.width;
+      widths[project.id] = clampSidebarWidth(width);
+      await module.storage.set(SIDEBAR_WIDTHS_KEY, widths);
+      await projects.setPreferences({ sidebar: { width: widths[project.id] } });
+      return widths[project.id];
     },
     async labelFilter(project) {
       return readLabelFilters(await module.storage.get(LABEL_FILTERS_KEY))[project.id] ?? { ...NO_LABEL_FILTER };
@@ -837,4 +865,5 @@ export function createProjects(module: ConnectedModule): Projects {
       return filters[project.id];
     },
   };
+  return projects;
 }

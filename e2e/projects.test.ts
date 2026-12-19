@@ -49,6 +49,39 @@ describe("the Project switcher", () => {
     assert.equal(page.url(), address);
   });
 
+  test("each Project keeps its own sidebar width", async () => {
+    const { page, address } = await twoProjects();
+    const separator = page.getByRole("separator", { name: "Resize the sidebar" });
+    const width = async () => Math.round((await tree(page).boundingBox())!.width);
+    const dragBy = async (dx: number) => {
+      const box = (await separator.boundingBox())!;
+      const [x, y] = [box.x + box.width / 2, box.y + 100];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y, { steps: 5 });
+      await page.mouse.up();
+    };
+    const switchTo = async (name: string, heading: string) => {
+      const menu = await openSwitcher({ page } as Opened);
+      await menu.getByRole("button", { name, exact: true }).click();
+      await page.getByRole("heading", { level: 1, name: heading }).waitFor();
+    };
+
+    await dragBy(100);
+    assert.equal(await width(), 356);
+    await switchTo("alpha", "Alpha document");
+    // alpha has no width of its own yet: it takes the last one chosen.
+    await until(async () => (await width()) === 356, "alpha at the last width chosen");
+    await dragBy(-100);
+    assert.equal(await width(), 256);
+
+    await switchTo("beta", "Beta document");
+    await until(async () => (await width()) === 356, "beta back at its width");
+    await switchTo("alpha", "Alpha document");
+    await until(async () => (await width()) === 256, "alpha back at its width");
+    assert.equal(page.url(), address);
+  });
+
   test("a folder inside an existing Project is refused, naming that Project", async () => {
     const { page, host, alpha, address } = await twoProjects();
     host.folders.choose(host.folders.inside(alpha, "sub"));

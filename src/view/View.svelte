@@ -480,7 +480,9 @@
   let pendingToc = $state<number | null>(null);
   /** The sidebar's width while its handle is dragged, before it is written. */
   let draggedWidth = $state<number | null>(null);
-  const sidebarWidth = $derived(draggedWidth ?? pendingSidebar ?? display.sidebar.width);
+  /** The active Project's sidebar width, null until it is read (the last width chosen shows meanwhile). */
+  let projectSidebar = $state<number | null>(null);
+  const sidebarWidth = $derived(draggedWidth ?? pendingSidebar ?? projectSidebar ?? display.sidebar.width);
   const tocWidth = $derived(pendingToc ?? display.toc.width);
 
   /**
@@ -490,10 +492,21 @@
   let sidebarWrites = 0;
   let tocWrites = 0;
 
+  /** Keeps the width for the Project it was chosen in, and as the width of a Project that has none of its own. */
   async function keepSidebar(width: number) {
     const write = ++sidebarWrites;
+    const asked = active!;
     pendingSidebar = width;
-    await setDisplay({ sidebar: { width } });
+    writing = writing.then(async () => {
+      try {
+        const kept = await projects.setSidebarWidth(asked, width);
+        display = { ...display, sidebar: { width: kept } };
+        if (active === asked) projectSidebar = kept;
+      } catch (reason) {
+        fail(reason);
+      }
+    });
+    await writing;
     if (write === sidebarWrites) pendingSidebar = null;
   }
 
@@ -750,6 +763,13 @@
     templates = openTemplates(project);
     labelFilter = { ...NO_LABEL_FILTER };
     const asked = active;
+    // A width pending for the Project left no longer shows.
+    sidebarWrites++;
+    pendingSidebar = null;
+    projectSidebar = null;
+    void projects.sidebarWidth(active!).then((kept) => {
+      if (active === asked) projectSidebar = kept;
+    }, fail);
     void projects.labelFilter(active!).then((kept) => {
       if (active === asked) labelFilter = kept;
     }, fail);
