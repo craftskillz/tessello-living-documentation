@@ -5,7 +5,7 @@ import { describe, test } from "node:test";
 import { connect } from "@tessello/sdk";
 import { createTestHost } from "@tessello/sdk/testing";
 import { Conflict, openProject, Refused } from "../src/lib/project.ts";
-import { changeSetting, formatList, parseList, readSettings, setExcluded, setShownExtensions, setSoftBreaks, setTablePalette, setMarkerSuggestions, SETTINGS_FILE } from "../src/lib/projectSettings.ts";
+import { changeSetting, DEFAULT_CHECK_SECONDS, formatList, setCheckInterval, parseList, readSettings, setExcluded, setShownExtensions, setSoftBreaks, setTablePalette, setMarkerSuggestions, SETTINGS_FILE } from "../src/lib/projectSettings.ts";
 
 async function projectOf(files: Record<string, string> = {}) {
   const host = createTestHost({ module: { id: "@craftskillz/living-documentation", version: "0.0.1" }, permissions: { folders: true } });
@@ -26,6 +26,7 @@ describe("reading the settings", () => {
       },
       markerSuggestions: [],
       tablePalette: {},
+      checkIntervalSeconds: 5,
     });
   });
 
@@ -307,5 +308,37 @@ describe("the table colour palette setting", () => {
     };
     await assert.rejects(setTablePalette(project, { info: "#123456" }), Conflict);
     assert.equal(host.folders.read(disk, SETTINGS_FILE), '{"a":2}');
+  });
+});
+
+describe("the check interval", () => {
+  const read = async (content: string | null) =>
+    (await readSettings((await projectOf(content === null ? {} : { [SETTINGS_FILE]: content })).project)).checkIntervalSeconds;
+
+  test("is 5 seconds without the key, with a malformed file or a value that is not a number from 0 up", async () => {
+    assert.equal(DEFAULT_CHECK_SECONDS, 5);
+    for (const content of [null, "{}", "{not json", "[30]", '{"checkIntervalSeconds":"30"}', '{"checkIntervalSeconds":null}', '{"checkIntervalSeconds":-1}', '{"checkIntervalSeconds":true}', '{"checkIntervalSeconds":[30]}']) {
+      assert.equal(await read(content), 5, String(content));
+    }
+  });
+
+  test("is read as written, 0 included (no periodic check)", async () => {
+    for (const seconds of [0, 1, 30, 2.5, 600]) assert.equal(await read(JSON.stringify({ checkIntervalSeconds: seconds })), seconds);
+  });
+
+  test("a positive value below a second is read as one second, a value over a day as a day", async () => {
+    assert.equal(await read('{"checkIntervalSeconds":0.01}'), 1);
+    assert.equal(await read('{"checkIntervalSeconds":1e9}'), 86_400);
+  });
+
+  test("setCheckInterval writes the normalized value and keeps the other keys and their order", async () => {
+    const { host, disk, project } = await projectOf({ [SETTINGS_FILE]: '{"a":1,"checkIntervalSeconds":5,"b":2}' });
+    await setCheckInterval(project, 0);
+    assert.deepEqual(JSON.parse(host.folders.read(disk, SETTINGS_FILE) as string), { a: 1, checkIntervalSeconds: 0, b: 2 });
+    await setCheckInterval(project, 0.2);
+    assert.equal((await readSettings(project)).checkIntervalSeconds, 1);
+    await setCheckInterval(project, 30);
+    assert.deepEqual(Object.keys(JSON.parse(host.folders.read(disk, SETTINGS_FILE) as string)), ["a", "checkIntervalSeconds", "b"]);
+    assert.equal((await readSettings(project)).checkIntervalSeconds, 30);
   });
 });

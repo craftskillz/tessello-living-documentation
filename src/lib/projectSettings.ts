@@ -18,10 +18,27 @@ export interface ProjectSettings {
   markerSuggestions: string[];
   /** The `colorPalette` key: the accents the User chose for the five predefined table colours (`#rrggbb` by name; a colour missing from it keeps today's). */
   tablePalette: TablePalette;
+  /** The `checkIntervalSeconds` key: how often the visible View checks the Project for changes made outside; 0 turns the periodic check off. */
+  checkIntervalSeconds: number;
+}
+
+/** The periodic check of a Project without `checkIntervalSeconds`, in seconds. */
+export const DEFAULT_CHECK_SECONDS = 5;
+/** The longest interval kept, a day: a longer one is read as this (a timer cannot wait much past 24 days). */
+export const MAX_CHECK_SECONDS = 86_400;
+
+/** The shortest interval kept: a positive value below it is read as it, so that a typo does not make the View list the folder without pause. */
+export const MIN_CHECK_SECONDS = 1;
+
+/** The check interval a value gives: 0, or a number from 1 second to a day (a value outside is read as the nearest); anything else gives the default. */
+export function normalizeCheckSeconds(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return DEFAULT_CHECK_SECONDS;
+  if (value === 0) return 0;
+  return Math.min(Math.max(value, MIN_CHECK_SECONDS), MAX_CHECK_SECONDS);
 }
 
 /** What a Project without the file, or with a malformed one, has: the original's defaults. */
-export const DEFAULT_SETTINGS: ProjectSettings = { softBreaks: true, visibility: DEFAULT_VISIBILITY, markerSuggestions: [], tablePalette: {} };
+export const DEFAULT_SETTINGS: ProjectSettings = { softBreaks: true, visibility: DEFAULT_VISIBILITY, markerSuggestions: [], tablePalette: {}, checkIntervalSeconds: DEFAULT_CHECK_SECONDS };
 
 /** The settings file with its version; null when it does not exist. Other read failures propagate. */
 const readFile = (project: Project) =>
@@ -52,7 +69,7 @@ const normalizeExtensions = (list: string[]) => list.map((item) => item.trim().r
 /** Excluded names as the Tree compares them: trimmed, empty items dropped, otherwise exact. */
 const normalizeNames = (list: string[]) => list.map((item) => item.trim()).filter(Boolean);
 
-/** The Project's settings; a missing, malformed or odd file, or a value that is not a boolean (or, for the Tree's lists, not an array of strings), gives the default. Other read failures propagate. */
+/** The Project's settings; a missing, malformed or odd file, or a value that is not a boolean (or, for the Tree's lists, not an array of strings; for the check interval, not a number from 0 up), gives the default. Other read failures propagate. */
 export async function readSettings(project: Project): Promise<ProjectSettings> {
   const file = await readFile(project);
   const data = file ? parseObject(file.text) : null;
@@ -68,6 +85,7 @@ export async function readSettings(project: Project): Promise<ProjectSettings> {
     },
     markerSuggestions: tags ? normalizeSuggestions(tags).texts : [],
     tablePalette: normalizePalette(data?.colorPalette),
+    checkIntervalSeconds: normalizeCheckSeconds(data?.checkIntervalSeconds),
   };
 }
 
@@ -108,6 +126,9 @@ export const setExcluded = (project: Project, list: string[]) => changeSetting(p
 
 /** Sets the Project's Tag marker suggestions (normalized: `<# #>` off, spaces collapsed, duplicates and invalid texts out). */
 export const setMarkerSuggestions = (project: Project, texts: string[]) => changeSetting(project, "tagSuggestions", normalizeSuggestions(texts).texts);
+
+/** Sets how often, in seconds, the visible View checks the Project for changes made outside (normalized: 0, or 1 to 86400). */
+export const setCheckInterval = (project: Project, seconds: number) => changeSetting(project, "checkIntervalSeconds", normalizeCheckSeconds(seconds));
 
 /**
  * Sets the accents of the five table colours, written in colour order with only the valid entries. An empty palette

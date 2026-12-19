@@ -7,7 +7,7 @@
   import { commitTime, repositoryPathOf, type SyncState, syncCommand } from "../lib/sync.ts";
   import { clampPeriod } from "../lib/period.ts";
   import { DEFAULT_VISIBILITY, type TreeVisibility } from "../lib/project.ts";
-  import { formatList, parseList } from "../lib/projectSettings.ts";
+  import { DEFAULT_CHECK_SECONDS, formatList, MAX_CHECK_SECONDS, normalizeCheckSeconds, parseList } from "../lib/projectSettings.ts";
   import { DEFAULT_TABLE_ACCENTS, type TableColorName, type TablePalette } from "../lib/tablePalette.ts";
   import { TABLE_COLORS } from "../lib/snippets.ts";
   import { joinSuggestions, normalizeSuggestions, splitSuggestions } from "../lib/tagMarkers.ts";
@@ -30,6 +30,8 @@
     onmarkersuggestions,
     tablePalette,
     ontablepalette,
+    checkIntervalSeconds,
+    oncheckinterval,
     onconnectrepository,
     onreconnectrepository,
     ondisconnectrepository,
@@ -71,6 +73,10 @@
     tablePalette: TablePalette;
     /** The User picked a colour or restored the defaults (the palette holds only the colours that differ from the defaults). */
     ontablepalette: (palette: TablePalette) => void;
+    /** How often, in seconds, the View checks the Project for changes made outside; 0: only on return to the View. */
+    checkIntervalSeconds: number;
+    /** The User changed it (normalized; on Enter or when the field is left). */
+    oncheckinterval: (seconds: number) => void;
     /** Opens the Host's folder prompt: called straight from the click. */
     onconnectrepository: () => void;
     /** The repository is elsewhere: the User chooses its folder again (called straight from the click). */
@@ -239,6 +245,27 @@
     <div>
     <label class="check"><input type="checkbox" checked={softBreaks} onchange={(event) => onsoftbreaks(event.currentTarget.checked)} /> {t("softBreaks")}</label>
     <p class="hint muted">{t("softBreaksHint")}</p>
+    <label class="field">
+      {t("checkInterval")}
+      <input
+        type="number"
+        min="0"
+        max={MAX_CHECK_SECONDS}
+        step="1"
+        value={checkIntervalSeconds}
+        onchange={(event) => {
+          const input = event.currentTarget;
+          // An emptied field gives the default back.
+          const seconds = input.value.trim() === "" ? DEFAULT_CHECK_SECONDS : normalizeCheckSeconds(input.valueAsNumber);
+          input.value = String(seconds);
+          if (seconds !== checkIntervalSeconds) oncheckinterval(seconds);
+        }}
+        onkeydown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+        }}
+      />
+    </label>
+    <p class="hint muted">{t("checkIntervalHint", { seconds: DEFAULT_CHECK_SECONDS })}</p>
     </div>
     <div>
     <label class="field">

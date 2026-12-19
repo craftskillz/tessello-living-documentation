@@ -27,7 +27,7 @@
   import { Conflict, documentFile, FOLDER_MANIFEST, isInsideReserved, isReservedFolder, NotFound, Refused, refusalOf, type Deletion, type DocumentText, type Project, type RefusalReason, type TreeDocument, type TreeEntry, type TreeFolder, type TreeVisibility } from "../lib/project.ts";
   import { entryMapper } from "../lib/links.ts";
   import { compileLabelFilter, NO_LABEL_FILTER, type LabelFilter } from "../lib/labels.ts";
-  import { DEFAULT_SETTINGS, readSettings, setExcluded, setShownExtensions, setSoftBreaks, setMarkerSuggestions, setTablePalette, SETTINGS_FILE, type ProjectSettings } from "../lib/projectSettings.ts";
+  import { DEFAULT_CHECK_SECONDS, DEFAULT_SETTINGS, readSettings, setCheckInterval, setExcluded, setShownExtensions, setSoftBreaks, setMarkerSuggestions, setTablePalette, SETTINGS_FILE, type ProjectSettings } from "../lib/projectSettings.ts";
   import { createProjects, DEFAULT_READER, DEFAULT_READING, FolderRefused, MAX_FAVORITES, SIDEBAR_WIDTH, TOC_WIDTH, type DisplayPreferences, type Favorite, type GrantState, type ListedProject, type ProjectInfo, projectLabel, type ReadingPreferences, type ReconnectResult, type SyncEntry } from "../lib/projects.ts";
   import { tablePaletteCss, type TablePalette } from "../lib/tablePalette.ts";
   import ProjectSettingsPanel from "./ProjectSettings.svelte";
@@ -66,9 +66,12 @@
 
   let { host }: { host: ConnectedModule } = $props();
 
-  /** How often the Project is checked for changes made outside (by an agent, on disk). The browser tests set a shorter
-   * one before the page loads, so a test waiting for a check does not wait 5 seconds. */
-  const CHECK_MS = (globalThis as { livingDocumentationCheckMs?: number }).livingDocumentationCheckMs ?? 5000;
+  /** The browser tests set a shorter default check before the page loads, so a test waiting for a check does not wait 5
+   * seconds; a Project's own `checkIntervalSeconds` other than the default still applies. */
+  const QUICK_CHECK_MS = (globalThis as { livingDocumentationCheckMs?: number }).livingDocumentationCheckMs;
+  /** How often the Project is checked for changes made outside (by an agent, on disk), from its setting; null: never. */
+  const checkMs = (seconds: number): number | null =>
+    seconds === 0 ? null : seconds === DEFAULT_CHECK_SECONDS && QUICK_CHECK_MS !== undefined ? QUICK_CHECK_MS : seconds * 1000;
   const AUTOSAVE_MS = 1000;
   const projects = $derived(createProjects(host));
 
@@ -169,6 +172,11 @@
   let conflict = $state.raw<{ theirs: DocumentText | null } | null>(null);
   let comparing = $state(false);
   let checking: ReturnType<typeof setInterval> | undefined;
+  /** The open Project is watched for changes made outside: set once it is open, so a settings change reschedules the check. */
+  let watching = false;
+  /** The check running, which a timer tick, a return to the View or Refresh waits for rather than start another. */
+  let checkRunning: Promise<void> | null = null;
+  let refreshing = $state(false);
   let stopParams: (() => void) | undefined;
 
   const model = $derived(current && path ? parseDocument(current.text, path) : null);
@@ -595,7 +603,9 @@
   async function useSettings(next: ProjectSettings) {
     const asked = project!;
     const changed = JSON.stringify(next.visibility) !== JSON.stringify(settings.visibility);
+    const interval = next.checkIntervalSeconds !== settings.checkIntervalSeconds;
     settings = next;
+    if (interval) scheduleChecks();
     asked.setVisibility(next.visibility);
     if (!changed) return;
     const latest = await asked.tree({ hidden: display.showHidden });
@@ -614,13 +624,16 @@
   }
 
   /** Shows a Tree list change at once, then keeps it in the Project's file; if it cannot be kept, the previous list comes back with a message. */
-  async function changeVisibility(next: TreeVisibility, write: (project: Project) => Promise<void>) {
+  const changeVisibility = (next: TreeVisibility, write: (project: Project) => Promise<void>) => changeShared({ visibility: next }, write);
+
+  /** Shows a shared setting's new value at once, then keeps it in the Project's file; if it cannot be kept, the disk's value comes back with a message. */
+  async function changeShared(next: Partial<ProjectSettings>, write: (project: Project) => Promise<void>) {
     if (!project) return;
     const asked = project;
     const previous = settings;
     const edit = ++settingEdits;
     try {
-      await useSettings({ ...settings, visibility: next });
+      await useSettings({ ...settings, ...next });
       await write(asked);
     } catch (reason) {
       if (project !== asked) return;
@@ -634,26 +647,7 @@
     }
   }
 
-  /** Shows the new value at once, then keeps it in the Project's file; if it cannot be kept, the disk's value comes back with a message. */
-  async function changeSoftBreaks(on: boolean) {
-    if (!project) return;
-    const asked = project;
-    const previous = settings;
-    const edit = ++settingEdits;
-    settings = { ...settings, softBreaks: on };
-    try {
-      await setSoftBreaks(asked, on);
-    } catch (reason) {
-      if (project !== asked) return;
-      if (edit === settingEdits) settings = previous;
-      if (reason instanceof Refused) report(refusalMessage(reason.reason));
-      else if (reason instanceof Conflict) {
-        report(t("settingsConflict"));
-        settingEdits++;
-        void loadSettings();
-      } else fail(reason);
-    }
-  }
+  const changeSoftBreaks = (on: boolean) => changeShared({ softBreaks: on }, (asked) => setSoftBreaks(asked, on));
 
   /** Saves a restore of the Versions dialog at the version it was made from; a Conflict goes back to the dialog. */
   async function writeRestore(asked: string, text: string, version: string): Promise<DocumentText> {
@@ -684,46 +678,11 @@
   }
 
   /** Shows the marker suggestions at once, then keeps them; if they cannot be kept, the disk's come back with a message. */
-  async function changeMarkerSuggestions(texts: string[]) {
-    if (!project) return;
-    const asked = project;
-    const previous = settings;
-    const edit = ++settingEdits;
-    settings = { ...settings, markerSuggestions: texts };
-    try {
-      await setMarkerSuggestions(asked, texts);
-    } catch (reason) {
-      if (project !== asked) return;
-      if (edit === settingEdits) settings = previous;
-      if (reason instanceof Refused) report(refusalMessage(reason.reason));
-      else if (reason instanceof Conflict) {
-        report(t("settingsConflict"));
-        settingEdits++;
-        void loadSettings();
-      } else fail(reason);
-    }
-  }
+  const changeMarkerSuggestions = (texts: string[]) => changeShared({ markerSuggestions: texts }, (asked) => setMarkerSuggestions(asked, texts));
 
   /** Shows the table colours at once, then keeps them; if they cannot be kept, the disk's come back with a message. */
-  async function changeTablePalette(next: TablePalette) {
-    if (!project) return;
-    const asked = project;
-    const previous = settings;
-    const edit = ++settingEdits;
-    settings = { ...settings, tablePalette: next };
-    try {
-      await setTablePalette(asked, next);
-    } catch (reason) {
-      if (project !== asked) return;
-      if (edit === settingEdits) settings = previous;
-      if (reason instanceof Refused) report(refusalMessage(reason.reason));
-      else if (reason instanceof Conflict) {
-        report(t("settingsConflict"));
-        settingEdits++;
-        void loadSettings();
-      } else fail(reason);
-    }
-  }
+  const changeTablePalette = (next: TablePalette) => changeShared({ tablePalette: next }, (asked) => setTablePalette(asked, next));
+  const changeCheckInterval = (seconds: number) => changeShared({ checkIntervalSeconds: seconds }, (asked) => setCheckInterval(asked, seconds));
 
   // The Project's table colours reach the reading view and the snippet dialog's grid (both inside `.document`) through
   // one style element of the page; it goes when the palette is empty, and so when the Project changes to one without.
@@ -804,8 +763,16 @@
     void loadFavorites();
     const target = wantedPath ?? (await projects.startDocument(active!));
     if (target && shows === shownBefore) await show(target);
+    watching = true;
+    scheduleChecks();
+  }
+
+  /** Starts the periodic check at the Project's interval, or none when it is 0 (the check on return to the View stays). */
+  function scheduleChecks() {
     clearInterval(checking);
-    checking = setInterval(() => void checkOutside(), CHECK_MS);
+    checking = undefined;
+    const ms = checkMs(settings.checkIntervalSeconds);
+    if (watching && ms !== null) checking = setInterval(() => void checkOutside(), ms);
   }
 
   /** How many times a Document was asked to open. */
@@ -1071,6 +1038,7 @@
 
   /** Forgets what the open Project showed, before another one opens (its text was saved by `leave`). */
   function resetOpen() {
+    watching = false;
     clearInterval(checking);
     project = null;
     templates = null;
@@ -1354,9 +1322,25 @@
 
   const reconnect = () => reconnectProject(active!);
 
-  /** Agent edits: the Tree updates silently; the open Document reloads, or is a conflict while edited. */
-  async function checkOutside() {
-    if (!project || document.hidden) return;
+  /** Agent edits: the Tree updates silently; the open Document reloads, or is a conflict while edited. One check at a time. */
+  function checkOutside(): Promise<void> {
+    if (!project || document.hidden) return Promise.resolve();
+    checkRunning ??= checkOnce().finally(() => (checkRunning = null));
+    return checkRunning;
+  }
+
+  /** The Refresh button of the Tree: a check now, whatever the Project's interval. */
+  async function refresh() {
+    refreshing = true;
+    try {
+      await checkOutside();
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  async function checkOnce() {
+    if (!project) return;
     const checked = path;
     try {
       const changes = await project.check();
@@ -2337,6 +2321,7 @@
   });
 
   onDestroy(() => {
+    watching = false;
     clearInterval(checking);
     clearTimeout(confirmation);
     closeFile();
@@ -2476,6 +2461,9 @@
           </button>
           <button type="button" class="icon" aria-label={t("showHidden")} title={t("showHidden")} aria-pressed={display.showHidden} onclick={() => void toggleHidden()}>
             {@render entryIcon(display.showHidden ? "eye" : "eyeOff")}
+          </button>
+          <button type="button" class="icon" aria-label={t("refreshTree")} title={t("refreshTreeTitle")} disabled={refreshing} onclick={() => void refresh()}>
+            {@render entryIcon("refresh")}
           </button>
         </div>
         </div>
@@ -2790,7 +2778,7 @@
 {/if}
 
 <!-- Lucide's file-plus, folder-plus, pencil and folder-input (ISC licence), drawn with the text's colour. -->
-{#snippet entryIcon(kind: "document" | "folder" | "rename" | "move" | "delete" | "eye" | "eyeOff")}
+{#snippet entryIcon(kind: "document" | "folder" | "rename" | "move" | "delete" | "eye" | "eyeOff" | "refresh")}
   <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
     {#if kind === "delete"}
       <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /><path d="M10 11v6" /><path d="M14 11v6" />
@@ -2798,6 +2786,8 @@
       <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" />
     {:else if kind === "eyeOff"}
       <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" /><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" /><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" /><path d="m2 2 20 20" />
+    {:else if kind === "refresh"}
+      <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" /><path d="M16 16h5v5" />
     {:else if kind === "rename"}
       <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /><path d="m15 5 4 4" />
     {:else if kind === "move"}
@@ -3079,6 +3069,8 @@
     onmarkersuggestions={(texts) => void changeMarkerSuggestions(texts)}
     tablePalette={settings.tablePalette}
     ontablepalette={(palette) => void changeTablePalette(palette)}
+    checkIntervalSeconds={settings.checkIntervalSeconds}
+    oncheckinterval={(seconds) => void changeCheckInterval(seconds)}
     onshown={(list) => void changeVisibility({ ...settings.visibility, shownExtensions: list }, (asked) => setShownExtensions(asked, list))}
     onexcluded={(list) => void changeVisibility({ ...settings.visibility, excluded: list }, (asked) => setExcluded(asked, list))}
     onclose={() => (settingsOpen = false)}
