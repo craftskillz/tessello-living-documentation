@@ -2143,7 +2143,7 @@
   }
 
   // The panel of an other file, in place of the Document, which stays loaded behind it.
-  let openFile = $state.raw<{ name: string; path: string; preview: FilePreview; url: string | null; bytes: Uint8Array | null; versioned: boolean } | null>(null);
+  let openFile = $state.raw<{ name: string; path: string; preview: FilePreview; url: string | null; bytes: Uint8Array | null; versioned: boolean; unplayable?: boolean } | null>(null);
   let fileRead = 0;
   /** The other file the Versions dialog compares, as read when it opened. */
   let fileVersions = $state.raw<{ path: string; current: DocumentText } | null>(null);
@@ -2165,10 +2165,10 @@
       // A later click wins over this slower one.
       if (reading !== fileRead) return;
       const preview = previewOf(name, bytes);
-      const url = preview.kind === "image" || preview.kind === "video" ? URL.createObjectURL(new Blob([bytes as BlobPart], { type: preview.mime })) : null;
+      const url = preview.kind === "image" || preview.kind === "video" || preview.kind === "audio" ? URL.createObjectURL(new Blob([bytes as BlobPart], { type: preview.mime })) : null;
       closeFile();
       fileRead = reading;
-      openFile = { name, path: file, preview, url, bytes: preview.kind === "binary" ? bytes : null, versioned: hasVersions(preview, bytes.length) };
+      openFile = { name, path: file, preview, url, bytes: preview.kind === "binary" || preview.kind === "audio" ? bytes : null, versioned: hasVersions(preview, bytes.length) };
     } catch (reason) {
       if (reading === fileRead) report(t("openFileFailed", { name }), reason);
     }
@@ -2199,6 +2199,11 @@
       if (reason instanceof Conflict && reason.theirs) shows(reason.theirs.text);
       throw reason;
     }
+  }
+
+  /** An audio file the browser cannot decode (an Apple Lossless .m4a in Chrome) is offered as Download instead. */
+  function unplayable(path: string) {
+    if (openFile?.path === path) openFile = { ...openFile, unplayable: true };
   }
 
   /** The file is handed to the browser through a link made here, never one in the markup (the View has no address). */
@@ -2361,6 +2366,11 @@
     {:else if file.preview.kind === "video"}
       <!-- svelte-ignore a11y_media_has_caption -->
       <video src={file.url} controls></video>
+    {:else if file.preview.kind === "audio" && !file.unplayable}
+      <audio src={file.url} controls aria-label={file.name} onerror={() => unplayable(file.path)}></audio>
+    {:else if file.preview.kind === "audio"}
+      <p>{t("cannotPlayFile")}</p>
+      <button type="button" class="primary" onclick={download}>{t("download")}</button>
     {:else if file.preview.kind === "text"}
       {#if file.preview.truncated}<p class="muted">{t("truncated")}</p>{/if}
       <pre>{file.preview.text}</pre>
@@ -3542,6 +3552,9 @@
   .file video {
     max-width: 100%;
     max-height: 80vh;
+  }
+  .file audio {
+    width: min(100%, 32rem);
   }
   .file pre {
     white-space: pre-wrap;

@@ -30,10 +30,20 @@ describe("previewOf", () => {
     assert.deepEqual(previewOf("a.webm", new Uint8Array([1])), { kind: "video", mime: "video/webm" });
   });
 
+  test("audio files are previewed with their MIME type", () => {
+    assert.deepEqual(previewOf("a.m4a", new Uint8Array([0])), { kind: "audio", mime: "audio/mp4" });
+    assert.deepEqual(previewOf("a.MP3", bytes("plain")), { kind: "audio", mime: "audio/mpeg" });
+    assert.deepEqual(previewOf("a.wav", new Uint8Array([0])), { kind: "audio", mime: "audio/wav" });
+    assert.deepEqual(previewOf("a.flac", new Uint8Array([0])), { kind: "audio", mime: "audio/flac" });
+    assert.deepEqual(previewOf("a.ogg", new Uint8Array([0])), { kind: "audio", mime: "audio/ogg" });
+    assert.deepEqual(previewOf("a.opus", new Uint8Array([0])), { kind: "audio", mime: "audio/ogg" });
+    assert.deepEqual(previewOf("a.aac", new Uint8Array([0])), { kind: "audio", mime: "audio/aac" });
+  });
+
   test("documents and archives are binary by their extension, even when they look like text", () => {
     assert.deepEqual(previewOf("a.pdf", bytes("plain")), { kind: "binary" });
     assert.deepEqual(previewOf("a.ZIP", bytes("plain")), { kind: "binary" });
-    assert.deepEqual(previewOf("a.mp3", bytes("plain")), { kind: "binary" });
+    assert.deepEqual(previewOf("a.7z", bytes("plain")), { kind: "binary" });
   });
 
   test("any other file with a NUL byte in its first 8000 bytes is binary", () => {
@@ -68,7 +78,7 @@ describe("previewOf", () => {
 });
 
 describe("hasVersions", () => {
-  test("a text file up to 256 KiB offers Versions; a larger one, an image, a video or a binary file does not", () => {
+  test("a text file up to 256 KiB offers Versions; a larger one, an image, a video, an audio file or a binary file does not", () => {
     assert.equal(MAX_VERSIONED_BYTES, 262144);
     const text = (size: number) => previewOf("a.json", new Uint8Array(size).fill(97));
     assert.equal(hasVersions(previewOf("a.yaml", bytes("a: 1\n")), 5), true);
@@ -76,6 +86,7 @@ describe("hasVersions", () => {
     assert.equal(hasVersions(text(262145), 262145), false);
     assert.equal(hasVersions(previewOf("a.png", new Uint8Array([1])), 1), false);
     assert.equal(hasVersions(previewOf("a.mp4", new Uint8Array([1])), 1), false);
+    assert.equal(hasVersions(previewOf("a.m4a", new Uint8Array([1])), 1), false);
     assert.equal(hasVersions(previewOf("a.pdf", bytes("plain")), 5), false);
     assert.equal(hasVersions(previewOf("a.dat", new Uint8Array([65, 0])), 2), false);
   });
