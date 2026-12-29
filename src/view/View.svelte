@@ -28,7 +28,7 @@
   import { entryMapper } from "../lib/links.ts";
   import { compileLabelFilter, NO_LABEL_FILTER, type LabelFilter } from "../lib/labels.ts";
   import { DEFAULT_CHECK_SECONDS, DEFAULT_SETTINGS, readSettings, setCheckInterval, setExcluded, setShownExtensions, setSoftBreaks, setMarkerSuggestions, setTablePalette, SETTINGS_FILE, type ProjectSettings } from "../lib/projectSettings.ts";
-  import { createProjects, DEFAULT_READER, DEFAULT_READING, FolderRefused, MAX_FAVORITES, SIDEBAR_WIDTH, TOC_WIDTH, type DisplayPreferences, type Favorite, type GrantState, type ListedProject, type ProjectInfo, projectLabel, type ReadingPreferences, type ReconnectResult, type SyncEntry } from "../lib/projects.ts";
+  import { createProjects, DEFAULT_READER, DEFAULT_READING, FolderRefused, MAX_FAVORITES, SIDEBAR_WIDTH, TOC_WIDTH, type DisplayPreferences, type Favorite, type GrantState, type ListedProject, type ProjectInfo, pathOnDisk, projectLabel, type ReadingPreferences, type ReconnectResult, type SyncEntry } from "../lib/projects.ts";
   import { tablePaletteCss, type TablePalette } from "../lib/tablePalette.ts";
   import ProjectSettingsPanel from "./ProjectSettings.svelte";
   import Versions from "./Versions.svelte";
@@ -463,9 +463,11 @@
     confirmation = setTimeout(dismiss, 2000);
   }
 
-  async function copyPath() {
+  /** Copies `text`: the open Document's path in the Project, or an entry's path on disk. */
+  async function copyPath(text: string) {
+    menu = null;
     try {
-      await navigator.clipboard.writeText(path!);
+      await navigator.clipboard.writeText(text);
       notify(t("pathCopied"));
     } catch (reason) {
       report(t("pathCopyFailed"), reason);
@@ -1950,7 +1952,7 @@
   }
 
   function openMenu(entry: Movable, x: number, y: number) {
-    menu = { entry, x: Math.max(0, Math.min(x, window.innerWidth - 200)), y: Math.max(0, Math.min(y, window.innerHeight - 160)) };
+    menu = { entry, x: Math.max(0, Math.min(x, window.innerWidth - 200)), y: Math.max(0, Math.min(y, window.innerHeight - 260)) };
   }
 
   /** New document or New folder from a Folder's menu: the dialog opens with that Folder as the location. */
@@ -2578,7 +2580,7 @@
           onsoftbreaks={(on) => void changeSoftBreaks(on)}
           onlabels={(treeLabels) => void setDisplay({ treeLabels })}
           onfilter={setLabelFilter}
-          oncopypath={() => void copyPath()}
+          oncopypath={() => void copyPath(path!)}
           onlines={() => void setDisplay({ lines: !display.lines })}
           onwhite={() => void setDisplay({ whiteBackground: !display.whiteBackground })}
           ontoc={() => void setDisplay({ toc: { open: !display.toc.open } })}
@@ -3110,6 +3112,9 @@
 {#if menu}
   <!-- svelte-ignore a11y_interactive_supports_focus -->
   <div class="menu" role="menu" aria-label={menu.entry.name} style:left="{menu.x}px" style:top="{menu.y}px" use:focusFirst onkeydown={menuKey}>
+    {#if active?.location}
+      <button type="button" role="menuitem" onclick={() => void copyPath(pathOnDisk(active!.location!, menu!.entry.path))}>{t("copyPath")}</button>
+    {/if}
     <button type="button" role="menuitem" onclick={() => void setHidden(menu!.entry)}>{menu.entry.hidden ? t("show") : t("hide")}</button>
     {#if !(menu.entry.kind === "folder" && isReservedFolder(menu.entry.path))}
       {#if menu.entry.kind === "folder"}

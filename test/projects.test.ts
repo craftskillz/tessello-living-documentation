@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { connect } from "@tessello/sdk";
 import { createTestHost, type TestHostOptions } from "@tessello/sdk/testing";
-import { createProjects, FolderRefused, type ReconnectResult } from "../src/lib/projects.ts";
+import { createProjects, FolderRefused, pathOnDisk, type ReconnectResult } from "../src/lib/projects.ts";
 
 /** The reader's defaults: a medium serif text, normal line spacing, a medium measure. */
 const READER = { size: "medium", font: "serif", leading: "normal", width: "medium" };
@@ -19,6 +19,19 @@ function hostOf(options: TestHostOptions = {}) {
 async function projectsOf(host: ReturnType<typeof hostOf>) {
   return createProjects(await connect({ transport: host.mount({ surface: "view" }).transport }));
 }
+
+describe("an entry's path on disk", () => {
+  test("is the location followed by the entry's path, whatever the trailing slashes", () => {
+    assert.equal(pathOnDisk("/Users/me/my docs", "guide/intro.md"), "/Users/me/my docs/guide/intro.md");
+    assert.equal(pathOnDisk("/Users/me/docs/", "guide"), "/Users/me/docs/guide");
+    assert.equal(pathOnDisk("/", "a.md"), "/a.md");
+  });
+
+  test("keeps the backslashes of a Windows location", () => {
+    assert.equal(pathOnDisk("C:\\work\\docs\\", "guide/intro.md"), "C:\\work\\docs\\guide\\intro.md");
+    assert.equal(pathOnDisk("\\\\server\\share", "guide/intro.md"), "\\\\server\\share\\guide\\intro.md");
+  });
+});
 
 describe("the name shown", () => {
   test("is kept per Project for the next visit, trimmed and cut; an empty one shows the folder's name again", async () => {

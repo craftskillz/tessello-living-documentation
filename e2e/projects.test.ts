@@ -235,6 +235,42 @@ describe("Project settings", () => {
     assert.equal(page.url(), address);
   });
 
+  test("an entry's menu offers Copy path first once the location is typed, and copies the path on disk", async () => {
+    const opened = await openView();
+    const { page } = opened;
+    opened.host.folders.choose(opened.host.folders.create("docs", { "a.md": "# A\n", "guide/intro.md": "# Intro\n" }));
+    await page.getByRole("button", { name: "Connect a folder" }).click();
+    await page.getByRole("heading", { level: 1, name: "A" }).waitFor();
+    const address = page.url();
+    const items = page.getByRole("menu").getByRole("menuitem");
+
+    const folder = tree(page).getByText("guide", { exact: true });
+    await folder.click({ button: "right" });
+    assert.deepEqual(await items.allInnerTexts(), ["Hide", "New document", "New folder", "Rename", "Move to…", "Delete"]);
+    await page.keyboard.press("Escape");
+
+    const settings = await openSettings(opened);
+    const location = settings.getByRole("textbox", { name: "Location on disk" });
+    await location.fill("/Users/me/work/docs/");
+    await location.press("Enter");
+    await settings.getByRole("button", { name: "Close" }).click();
+    await settings.waitFor({ state: "detached" });
+
+    await folder.click({ button: "right" });
+    assert.deepEqual(await items.allInnerTexts(), ["Copy path", "Hide", "New document", "New folder", "Rename", "Move to…", "Delete"]);
+    const bounds = (await page.getByRole("menu").boundingBox())!;
+    assert.ok(bounds.height <= 260, `the menu is ${bounds.height}px high`);
+    await items.getByText("Copy path").click();
+    await page.getByRole("status").getByText("Path copied").waitFor();
+    assert.equal(await page.getByRole("menu").count(), 0);
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "/Users/me/work/docs/guide");
+
+    await tree(page).getByRole("link", { name: "intro.md" }).click({ button: "right" });
+    await items.getByText("Copy path").click();
+    await until(async () => (await page.evaluate(() => navigator.clipboard.readText())) === "/Users/me/work/docs/guide/intro.md", "the Document's path");
+    assert.equal(page.url(), address);
+  });
+
   test("the line break checkbox writes .living-doc.json only when changed", async () => {
     const opened = await inRepository();
     const { page, host, docs, address } = opened;

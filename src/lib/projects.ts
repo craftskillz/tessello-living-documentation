@@ -24,6 +24,13 @@ export interface ProjectInfo {
 /** What the User sees as the Project's name: the one they gave it, else its folder's. */
 export const projectLabel = (project: ProjectInfo) => project.displayName ?? project.name;
 
+/** The path on disk of the entry at `path` in the Project whose folder is at `location`, in the location's own separators (a Windows path keeps its backslashes). */
+export function pathOnDisk(location: string, path: string): string {
+  const separator = /^([A-Za-z]:\\|\\\\)/.test(location) ? "\\" : "/";
+  const folder = location.replace(separator === "/" ? /\/+$/ : /[\\/]+$/, "");
+  return `${folder}${separator}${path.replaceAll("/", separator)}`;
+}
+
 export const MAX_DISPLAY_NAME = 200;
 export const MAX_LOCATION = 1000;
 
