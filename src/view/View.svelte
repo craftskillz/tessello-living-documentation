@@ -1885,6 +1885,7 @@
   let moving = $state<{ entry: Movable; destination: string | null; failure: string | null } | null>(null);
   /** The Folders the User closed; the others are open. */
   let closed = $state.raw<ReadonlySet<string>>(new Set());
+  const collapseAll = () => (closed = new Set([...closed, ...folderPaths(tree)]));
   let dragSource = $state<string | null>(null);
   let dropMark = $state.raw<{ path: string; position: DropPosition } | null>(null);
   let hover: { path: string; timer: ReturnType<typeof setTimeout> } | null = null;
@@ -2494,6 +2495,9 @@
           <button type="button" class="icon" aria-label={t("showHidden")} title={t("showHidden")} aria-pressed={display.showHidden} onclick={() => void toggleHidden()}>
             {@render entryIcon(display.showHidden ? "eye" : "eyeOff")}
           </button>
+          <button type="button" class="icon" aria-label={t("collapseAll")} title={t("collapseAllTitle")} disabled={searchResults !== null || !tree.some((entry) => entry.kind === "folder")} onclick={collapseAll}>
+            {@render entryIcon("collapse")}
+          </button>
           <button type="button" class="icon" aria-label={t("refreshTree")} title={t("refreshTreeTitle")} disabled={refreshing} onclick={() => void refresh()}>
             {@render entryIcon("refresh")}
           </button>
@@ -2810,7 +2814,7 @@
 {/if}
 
 <!-- Lucide's file-plus, folder-plus, pencil and folder-input (ISC licence), drawn with the text's colour. -->
-{#snippet entryIcon(kind: "document" | "folder" | "rename" | "move" | "delete" | "eye" | "eyeOff" | "refresh")}
+{#snippet entryIcon(kind: "document" | "folder" | "rename" | "move" | "delete" | "eye" | "eyeOff" | "refresh" | "collapse")}
   <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
     {#if kind === "delete"}
       <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /><path d="M10 11v6" /><path d="M14 11v6" />
@@ -2820,6 +2824,8 @@
       <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" /><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" /><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" /><path d="m2 2 20 20" />
     {:else if kind === "refresh"}
       <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" /><path d="M16 16h5v5" />
+    {:else if kind === "collapse"}
+      <path d="m7 20 5-5 5 5" /><path d="m7 4 5 5 5-5" />
     {:else if kind === "rename"}
       <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /><path d="m15 5 4 4" />
     {:else if kind === "move"}
@@ -3388,14 +3394,15 @@
     margin: 0 0 0.35rem;
     font-size: 0.75rem;
   }
+  /* One row at the default sidebar width; in a narrower sidebar the last tools wrap. */
   .nav-tools {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.125rem;
   }
   .creators {
-    display: flex;
-    gap: 0.125rem;
+    display: contents;
   }
   button.icon {
     display: inline-grid;

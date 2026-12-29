@@ -851,6 +851,31 @@ describe("the Tree's look and labels", () => {
     await until(() => visible("deep/zz/last.md"));
   });
 
+  test("Collapse all closes every Folder and its sub-Folders; it is disabled while searching", async () => {
+    const { page } = await withProject({ "deep/zz/last.md": "# Last\n", "guide/intro.md": "# Intro\n", "root.md": "# Root\n" });
+    await row(page, "deep/zz/last.md").waitFor({ state: "visible" });
+    const collapse = nav(page).getByRole("button", { name: "Collapse all" });
+    const openFolders = () => nav(page).locator("details[open]").count();
+    assert.equal(await openFolders(), 3);
+
+    await collapse.click();
+    await until(async () => (await openFolders()) === 0);
+    assert.ok(await row(page, "root.md").isVisible());
+
+    const search = nav(page).getByRole("searchbox", { name: "Search documents…" });
+    await search.fill("last");
+    await row(page, "deep/zz/last.md").waitFor({ state: "visible" });
+    assert.equal(await collapse.isDisabled(), true);
+    await search.fill("");
+    await until(async () => (await openFolders()) === 0);
+    assert.equal(await collapse.isDisabled(), false);
+
+    // The sub-Folders are closed too: opening their Folder does not show their Documents.
+    await row(page, "deep").click();
+    await row(page, "deep/zz").waitFor({ state: "visible" });
+    assert.equal(await row(page, "deep/zz/last.md").isVisible(), false);
+  });
+
   test("only the Tree scrolls: the Project, search and tools above it stay in place", async () => {
     const files: Record<string, string> = {};
     for (let index = 0; index < 80; index++) files[`doc-${String(index).padStart(2, "0")}.md`] = `# D${index}\n`;
